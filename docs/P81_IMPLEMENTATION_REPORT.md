@@ -3,6 +3,8 @@
 ブランチ：`feat/p81-stablecoin-market-transformation`（基点は `main` @ `a51566f`）。
 NaFT 側の変更は、NaFT リポジトリのブランチ `claude/confident-knuth-4zv6wi` @ `28c5edc` にあります（`scripts/export-market-evidence.mjs` のみ）。
 
+> **品質確認（PR #3）の結果**は [コード監査](CODE_AUDIT_P81.md)、[テスト報告](TEST_REPORT.md)、[ベンチマーク報告](BENCHMARK_REPORT.md) にあります。次のフェーズの計画は [P82 開発計画](P82_PLAN.md) です。
+
 > NaFT Market は**研究用サンドボックス**です。
 > - 資産：独立して生成した合成資産だけ
 > - 決済：SIM-USDC / SIM-JPYC の模擬単位だけ
@@ -79,7 +81,7 @@ HTTP ──> server.mjs（Host / Origin / セッション / RBAC / 本文検証 
 
 ## 4. API
 
-全41経路です。
+全42経路です（品質確認で `GET /api/v1/risk/held-settlements` を追加）。
 
 - 一覧：`GET /api/v1/openapi.json`、またはリポジトリ内の [openapi.json](openapi.json)
 - 実装の経路表との一致：テストで確認
@@ -180,8 +182,9 @@ HTTP ──> server.mjs（Host / Origin / セッション / RBAC / 本文検証 
 
 | | 結果 |
 | --- | --- |
-| `npm test`（node:test） | **71 passed / 0 failed**。既存21件 ＋ 新規50件 |
-| `npm run test:e2e`（headless Chromium、Playwright） | **14 steps passed / 0 failed** |
+| `npm test`（node:test） | **86 passed / 0 failed**。既存21件 ＋ 新規65件（うち品質確認で追加した15件：権限境界、失効との競合、クラッシュ回復） |
+| `npm run test:e2e`（headless Chromium、Playwright） | **16 steps passed / 0 failed** |
+| GitHub Actions（PR #3、`bd95240`） | `test (20)`・`test (22)`・`test (24)`・`e2e`：すべて成功 |
 | `npm run demo`、`demo:connected` | 成功 |
 | NaFT 側（`bash tests/run.sh`） | 合計 4,478 assertions が通過。書き出しスクリプトのテスト 54 件を含む |
 
@@ -200,13 +203,14 @@ HTTP ──> server.mjs（Host / Origin / セッション / RBAC / 本文検証 
 
 ## 10. 未解決の課題
 
-- **CI**：CI 定義は追加しましたが、PR を作っていないため未実行です。Node 20 での実行も未確認です。
+- **CI**：PR #3 で実行し、Node 20/22/24 のテストと E2E が成功しました（`bd95240`）。初回の E2E の失敗は、待ち処理の時間依存が原因で、修正済みです（[コード監査](CODE_AUDIT_P81.md) #10）。
+- **異常終了からの回復**：古いロックの引き継ぎ、途切れた最終行の隔離、追記失敗時の書き込み停止を実装しました。残るリスク（同時に引き継ぐ場合の競合、別ホストのロック、fsync 失敗後の OS の挙動）は、[コード監査](CODE_AUDIT_P81.md) の「残るリスク」にあります。
 - **NaFT との連携**：オフラインのバンドルだけで、ライブ連携はありません。デモ用のピンはバンドルと同じ書き出しで作っているため、本番の「独立経路」を再現していません。
 - **差分エンジン**：NaFT のノード単位の差分エンジン（Evidence Intelligence）は、市場のイベントにまだつながっていません。
 - **テストネット**：許可リストは空です。発行主体の公式資料でネットワーク、コントラクト、decimals を確認していないためです。
 - **単一プロセス**：単一プロセス・単一書き手で、水平スケールはしていません。ジャーナルにはスナップショットも圧縮もありません。
 - **ログイン**：サンドボックスの利用者選択で、本人確認ではありません。
-- **未検証の環境**：Firefox、Safari、実機のモバイル、スクリーンリーダー。
+- **未検証の環境**：Firefox、Safari、実機のモバイル、スクリーンリーダー。コントラストとタップ領域は、Chromium での自動の測定だけです。
 
 ## 11. 本番化を妨げる事項（実装していないこと）
 
@@ -225,7 +229,7 @@ HTTP ──> server.mjs（Host / Origin / セッション / RBAC / 本文検証 
 
 ## 12. 次のフェーズへの提案
 
-1. **CI**：PR を作り、Node 20/22 の CI と E2E を実際に通す。
+1. **P82**：生産者への収益分配と日本向け決済（模擬）。計画は [P82_PLAN](P82_PLAN.md) です。
 2. **NaFT の差分エンジン**：NaFT の Evidence Intelligence の `eiApplyChange` の結果を、`METHODOLOGY_CHANGED` / `COEFFICIENT_CHANGED` の分類の入力にする。あわせて B を測り直す。
 3. **信頼ピン**：信頼ピンを、NaFT の公開鍵署名、または別リポジトリでの配布に移す。
 4. **ジャーナル**：スナップショットと圧縮、整合性を保ったままのバックアップ。

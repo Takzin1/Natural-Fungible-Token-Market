@@ -47,10 +47,14 @@ npm run start:memory   # 毎回初期状態から
   - `SEMANTIC_CHANGE` の資産は人の判断が必要です。後継が `EVIDENCE_REQUIRED` の場合は再開できません。
 - **緊急停止**：市場管理者が「緊急停止」を押すと、注文が拒否されます。
 - **決済失敗と再試行**：管理者 API の `POST /api/v1/admin/settlement/failure-injection` で失敗を注入し、ポートフォリオから「模擬決済を再試行」します。
+- **保留中の決済**：再試行待ちの決済がある資産が停止されると、決済は保留になります。「リスク・監査」の「保留中の決済」で、資産が再開されていれば「解除して決済」を、取引を成立させない場合は「巻き戻す」（双方へ返却）を、理由を付けて選びます。資産の停止中は解除ボタンが無効です。
+
+![保留中の決済](screenshots/09-risk-held-settlement.png)
 - **API の確認**：`curl http://127.0.0.1:8790/api/v1/openapi.json` で全経路を確認できます。
 
 ## 自動化されたデモ
 
-`npm run test:e2e` は上の12ステップを実ブラウザで実行します。375px 幅での表示崩れの検査も含みます。スクリーンショットは `node tests/e2e/market-web.e2e.mjs --screenshots docs/screenshots` で再生成できます。
+`npm run test:e2e` は上の12ステップを実ブラウザで実行します。保留中の決済の巻き戻し、キーボードでのフォーカス表示、375px 幅での表示（横スクロールなし、見出しの位置、タップ領域 40px 以上）、全テキストのコントラスト（WCAG AA）の検査も含みます。スクリーンショットは `node tests/e2e/market-web.e2e.mjs --screenshots docs/screenshots` で再生成できます。
 
 ![モバイル表示](screenshots/08-mobile-market.png)
+![モバイルのリスク画面](screenshots/10-mobile-risk.png)

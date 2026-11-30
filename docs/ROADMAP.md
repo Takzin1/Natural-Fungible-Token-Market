@@ -12,8 +12,19 @@
 - [x] Evidence-aware risk engine driven by NaFT impact analysis, with a human re-verification flow.
 - [x] HTTP API, OpenAPI, web UI, browser E2E, security and concurrency tests, benchmarks A–D.
 
+## Done in the P81 quality pass (PR #3)
+
+- [x] CI on Node 20/22/24 plus browser E2E (all green on `bd95240`).
+- [x] Code audit of state changes, double-entry ledger, DvP, idempotency and journal ([CODE_AUDIT_P81](CODE_AUDIT_P81.md)). Ten findings fixed, each with a test that failed before the fix.
+- [x] Crash recovery: SIGKILL under load, stale-lock takeover, torn-tail quarantine, and fail-stop on append failure.
+- [x] Revocation versus fill and settlement races, with invariants checked after every operation.
+- [x] Authorisation matrix derived from the route table, tenant isolation, and exact signature-window edges.
+- [x] Japanese UI pass with measured contrast, target size and mobile layout checks; held-settlement console.
+- [x] Benchmarks repeated five times in fresh processes, with conditions recorded.
+
 ## Next (research, no real value)
 
+0. **P82: Producer Revenue Distribution Engine and Japan-native Settlement**, simulated only. See [P82_PLAN](P82_PLAN.md).
 1. **Live NaFT link.** Run NaFT as a local service that signs and sequences impact events itself, with mTLS between hosts. Replace the offline bundle relay.
 2. **NaFT node-level engine.** Feed `eiApplyChange` deltas (`SEMANTIC_CHANGE` / `PROVENANCE_ONLY` / `NO_OP`) instead of legacy `analyzeImpact`. This removes the stale-but-unchanged noise on the NaFT side.
 3. **Market structure.** Add auctions for illiquid lots, IOC/FOK, an order-book data structure with O(log n) cancels, and per-organisation roles.

@@ -78,11 +78,12 @@ dMRV は主画面にしていません。市場の信頼性の源泉として、
 Node.js 20 以上。依存パッケージはなく、`npm install` も API キーも不要です。
 
 ```sh
-npm test                 # 全テスト（既存21件を含む70件）
+npm test                 # 全テスト 86件（既存21件、競合・クラッシュ回復・権限境界を含む）
 npm start                # http://127.0.0.1:8790/ （.nftm-data/ にジャーナルを保存）
 npm run start:memory     # メモリのみで起動
 npm run test:e2e         # 実ブラウザE2E（Playwright と Chromium が必要。未導入なら SKIPPED）
 npm run bench            # ベンチマーク A〜D（B は隣に NaFT のチェックアウトが必要）
+npm run bench:repeat     # A〜D を新しいプロセスで5回実行し、中央値・範囲・条件を記録
 npm run demo             # 旧CLIデモ（互換）
 npm run demo:connected   # 旧 NaFT BlueCarbon 連携デモ（互換）
 ```
@@ -99,7 +100,9 @@ npm run demo:connected   # 旧 NaFT BlueCarbon 連携デモ（互換）
 | [市場エンジン](docs/MARKET_ENGINE.md) / [決済](docs/STABLECOIN_SETTLEMENT.md) / [Evidence Gateway](docs/EVIDENCE_GATEWAY.md) / [リスクエンジン](docs/RISK_ENGINE.md) | 各エンジンの仕様 |
 | [セキュリティモデル](docs/SECURITY_MODEL.md) / [脅威モデル](docs/THREAT_MODEL.md) | 対策と残存リスク |
 | [法務・コンプライアンス境界](docs/LEGAL_AND_COMPLIANCE_BOUNDARIES.md) | 実取引に必要な条件（未対応事項） |
-| [テスト報告](docs/TEST_REPORT.md) / [ベンチマーク報告](docs/BENCHMARK_REPORT.md) | 実行結果と実測値 |
+| [テスト報告](docs/TEST_REPORT.md) / [ベンチマーク報告](docs/BENCHMARK_REPORT.md) | 実行結果と実測値（複数回実行を含む） |
+| [P81 コード監査](docs/CODE_AUDIT_P81.md) | 状態変更・台帳・DvP・冪等性・ジャーナルの監査、指摘と修正、不変条件 |
+| [P82 開発計画](docs/P82_PLAN.md) | 生産者への収益分配と日本向け決済（計画のみ・未実装） |
 | [ロードマップ](docs/ROADMAP.md) / [NaFT 読み取り専用接続](docs/NAFT_READONLY_CONNECTION.md) | 今後と接続手順 |
 
 ## NaFT との関係・対応表
