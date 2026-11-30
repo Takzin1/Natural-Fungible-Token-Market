@@ -480,7 +480,8 @@ export class MarketService {
     for (const code of SETTLEMENT_CURRENCIES) {
       const b = this.s.books.get(bookKey(a.asset_id, code));
       books[code] = {best_bid: b && b.bids[0] ? formatAmount(b.bids[0].price, code) : null, best_ask: b && b.asks[0] ? formatAmount(b.asks[0].price, code) : null,
-        bid_orders: b ? b.bids.length : 0, ask_orders: b ? b.asks.length : 0};
+        bid_orders: b ? b.bids.length : 0, ask_orders: b ? b.asks.length : 0,
+        best_ask_display: b && b.asks[0] ? displayValues(this.s.pricing, b.asks[0].price, code) : null, best_bid_display: b && b.bids[0] ? displayValues(this.s.pricing, b.bids[0].price, code) : null};
     }
     const seller = this.tenants.get(a.owner_tenant);
     return {asset_id: a.asset_id, title: a.title, category: a.category, category_ja: CATEGORIES[a.category].ja, unit: a.unit, market_representation: a.market_representation, synthetic: true,
@@ -491,7 +492,8 @@ export class MarketService {
       research_estimate: a.research_estimate, certification_status: a.certification_status, registry_issuance_status: a.registry_issuance_status,
       legal_rights_status: a.legal_rights_status, rights_expires_at: iso(a.rights_expires_at_ms), retirement_status: a.retirement_status, market_status: a.market_status, suspension: a.suspension,
       double_counting_risk: a.double_counting_risk, risk_flags: a.risk_flags, last_reverified_at: iso(a.last_reverified_at_ms), tradability: t,
-      reference_price: a.reference_price, books, last_trade: last ? {price: formatAmount(last.price, last.currency), currency: last.currency, executed_at: iso(last.executed_at_ms), price_kind: last.price_kind} : null,
+      reference_price: a.reference_price, books, last_trade: last ? {price: formatAmount(last.price, last.currency), currency: last.currency, executed_at: iso(last.executed_at_ms), price_kind: last.price_kind, display: displayValues(this.s.pricing, last.price, last.currency)} : null,
+      display_note: 'Display values are estimates through FEED_USER_ASSUMPTION_NOT_MARKET_DATA; they are not offers or market data.',
       seller_display_name: seller ? seller.display_name : null, open_reverifications: [...this.s.reverifications.values()].filter(r => r.asset_id === a.asset_id && r.status === 'OPEN').map(r => r.request_id)};
   }
   lastTrade(assetId) { let last = null; for (const t of this.s.trades.values()) if (t.asset_id === assetId) last = t; return last; }
