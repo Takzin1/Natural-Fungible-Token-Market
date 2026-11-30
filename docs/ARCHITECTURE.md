@@ -1,41 +1,90 @@
-# Architecture — separate market sandbox over an evidence core
+# Architecture — NaFT Market over the NaFT dMRV Core
 
-## Boundary design
+## 層構造
 
 ```text
-NaFT Core (separate upstream, MIT notice retained upstream)
-    version-aware evidence + synthetic research receipt
-    │  future schema-checked, read-only import
-    ▼
-NFTM Evidence Adapter (future) ── Research estimates are NOT tradeable rights
-    │
-    ▼
-Synthetic Registry/Rights Gate (implemented for mock fixtures only)
-    │  MOCK_ISSUED + MOCK_LOCKED + not duplicate-claimed
-    ▼
-Deterministic Order Matching (implemented: 1 synthetic unit per serial)
-    ├── JPY quote calculation (implemented)
-    ├── synthetic USD-pegged reference conversion (implemented)
-    └── mock retirement after matched trade (implemented)
-
-PRODUCTION: all real issuance, transactions, swaps, wallets and payments disabled.
+                          ┌──────────────────────────── NaFT Market (this repository) ───────────────────────────┐
+ Browser (apps/market-web) │  apps/market-api   node:http · sessions · RBAC · rate limit · CSP · OpenAPI           │
+  vanilla JS, textContent  │        │                                                                              │
+                           │        ▼                                                                              │
+                           │  packages/market-core  MarketService: one command = one transaction                   │
+                           │   ├─ registry-engine   synthetic assets, independent state axes, double-counting guard│
+                           │   ├─ matching-engine   price-time priority, per-asset books, STP, all-or-none lots    │
+                           │   ├─ ledger-engine     double-entry, issuer-only negatives, per-settlement clearing   │
+                           │   ├─ settlement-engine SIMULATED only (TESTNET gated, PRODUCTION absent)              │
+                           │   ├─ pricing-engine    BigInt fixed point, assumption feeds, health → halt            │
+                           │   ├─ risk-engine       impact events → targeted suspension, fail safe                 │
+                           │   ├─ audit-engine      hash-chained audit log                                         │
+                           │   └─ journal           fsync'ed command journal, deterministic replay, single writer  │
+                           │        ▲                                                                              │
+                           │  packages/evidence-gateway  ◄── the only boundary to dMRV ──┐                         │
+                           │  adapters/naft-core · bluecarbon · stablecoin · registry · fx │                         │
+                           └───────────────────────────────────────────────────────────────┼─────────────────────────┘
+                                                                                           │ offline files (bundle + pins)
+                                         NaFT dMRV Core (separate repository, MIT)  ───────┘
+                                         compileEvidence · analyzeImpact · Evidence Intelligence
+                                         scripts/export-market-evidence.mjs
 ```
 
-## Invariants
+次のファイルは互換レイヤーとして変更していません。
 
-1. A dMRV scientific estimate is never automatically an issued carbon credit.
-2. The only accepted registry is `NFTM-SYNTHETIC-REGISTRY`.
-3. All demo serials begin `SYN-`, and a serial can be sold at most once per run.
-4. Revoked, retired, unlocked or duplicate-claimed synthetic items cannot match.
-5. `real_orders_enabled` and `real_payments_enabled` must remain false.
-6. Conversion assumptions are user supplied; `SYN` reference units are not real coins.
-7. Output explicitly reports zero real traded credits and no actual stablecoin movement.
-8. UI views, pricing APIs, custody and multi-user persistence do not yet exist.
+- `src/market.mjs`
+- `src/naft-receipt-adapter.mjs`
+- `src/cli.mjs`
+- `scripts/connect-naft.mjs`
 
-## What is not tested
+## 不変条件（P81 で拡張）
 
-Actual rights custody, interoperability with NaFT live data, scientific accuracy, regulatory compliance, banking rails, network security, multi-tenant authorization, concurrency, auction fairness, market liquidity and stablecoin peg reliability.
+1. **研究推計は資産にならない。** 研究上の推計値が自動的に発行済みクレジットや取引可能な資産になることはありません。資産の数量は登録者が宣言します。1つの研究Claimに有効な資産は1つだけです。
+2. **合成資産だけを扱う。** 受け付けるレジストリは `NFTM-SYNTHETIC-REGISTRY` だけです。シリアルは `SYN-` で始まり、すべての資産は `synthetic: true` です。
+3. **状態軸は互いに独立。** 次の5軸を別々に管理し、取引可能性はすべての軸から導出します。
+   - 研究上の推計
+   - 正式認証（常に `NOT_CERTIFIED`）
+   - 登録簿上の発行（模擬）
+   - 法的権利（模擬確認・期限付き）
+   - 市場上の表現
+4. **決済は模擬単位のみ。** 本番決済の実装は存在しません。モードはコードで指定し、環境変数は読みません。
+5. **金額に浮動小数点を使わない。** 丸め規則を明示します。
+   - 約定代金：切り捨て
+   - 手数料：切り上げ
+   - 表示：偶数丸め
+6. **不明・異常な入力では止まる（fail closed）。** 次の場合は止めるか、安全側に倒します。
+   - 期限切れ・異常な価格情報
+   - 影響範囲が不明なイベント、イベントの欠落
+   - ピンのない証憑
+   - 未知の通貨・状態
+7. **決済済みの約定と監査履歴は書き換えない。** 訂正はリスク通知と追記で行います。
+8. **市場は dMRV と密結合しない。** 市場は NaFT のコードを読み込まず、出力をデータとして検証します。例外はベンチマーク B の計測用スクリプトだけです。
+
+## データの流れ（完成条件の12ステップ）
+
+1. NaFT 側で `scripts/export-market-evidence.mjs` が、Envelope・影響解析・ピンをファイルとして書き出す。
+2. 市場管理者が、独立経路で確認したピンを登録する（`PIN_EVIDENCE`）。
+3. 出品者が証憑を取り込み、Gateway が検証する（`IMPORT_EVIDENCE`）。
+4. 出品者が合成資産を登録する（`REGISTER_ASSET`）。
+5. 出品者が売り指値を出し、出品IDが付く（`PLACE_ORDER`）。
+6. 購入者が見積を取る（`REQUEST_QUOTE`）。
+7. 購入者が買い注文を出し、約定と模擬決済が行われる。台帳上は「拘束 → 清算勘定 → 受け渡し・支払い・手数料」と動く。
+8. NaFT の変更イベントが、署名付きの内部経路で届く（`INGEST_IMPACT_EVENT`）。
+9. 影響資産だけを停止する。同時に、その資産の注文を取消し、決済を保留し、決済済みの約定にはリスク通知を付け、再検証依頼を作る。
+10. 決済済みの約定は変更しない。
+11. 後継パッケージを取り込む。
+12. 取引を再開する。来歴のみの変更なら自動で再確認して再開し、検証内容の変更ならリスク管理者の判断（`DECIDE_REVERIFICATION`）を経て再開する。
+
+## 永続化と並行性
+
+- **永続化**：コマンドを1行ずつ JSONL に追記します。
+  - 各行は直前の行の SHA-256 で連結し、fsync してから応答します（ジャーナル先行書き込み）。
+  - 起動時に全行を再実行し、各行の結果ハッシュが一致することを確認します。
+- **並行性**：1プロセス内ではコマンドを同期的に1つずつ実行します。そのため、同時に届いた HTTP リクエストがコマンドの途中で割り込むことはありません。
+  - 同じデータディレクトリには、排他ロックファイルで1プロセスしか書き込めません。
+  - **複数プロセスによる同時書き込み、分散トランザクション、レプリケーションには対応していません。**
+
+各エンジンの詳細：[MARKET_ENGINE](MARKET_ENGINE.md)・[STABLECOIN_SETTLEMENT](STABLECOIN_SETTLEMENT.md)・[EVIDENCE_GATEWAY](EVIDENCE_GATEWAY.md)・[RISK_ENGINE](RISK_ENGINE.md)・[SECURITY_MODEL](SECURITY_MODEL.md)。
 
 ## IP boundary
 
-NFTM is independently authored here: no NaFT MIT-licensed implementation is vendored. A future shared dependency would preserve the original MIT attribution and notice, without automatically licensing NFTM's new source. Original data licensing must be checked separately.
+NFTM is independently authored: no NaFT MIT-licensed implementation is vendored.
+
+- Synthetic fixtures generated by NaFT carry the NaFT MIT notice in [NOTICE.md](../NOTICE.md).
+- The benchmark helper `scripts/bench/naft-side-timing.cjs` loads a *local NaFT checkout* to time NaFT functions. It is not part of the product and contains no copied code.
