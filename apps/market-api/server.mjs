@@ -46,8 +46,18 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
     if (error instanceof MarketError) return send(res, error.status || 422, {error: {code: error.code, detail: error.detail === undefined ? null : error.detail}});
     return send(res, 500, {error: {code: 'INTERNAL_ERROR', detail: null}});
   }
+  let lastPrune = 0;
+  function prune(now) {
+    if (now - lastPrune < 1000) return;
+    lastPrune = now;
+    // Bounded memory: drop expired sessions and idle buckets (a full bucket carries no state).
+    if (sessions.size > 5000) for (const [t, s] of sessions) if (s.expires_at < now) sessions.delete(t);
+    if (buckets.size > 10000) for (const [k, b] of buckets) if (now - b.at > 60000) buckets.delete(k);
+  }
   function limited(key) {
-    const now = clock(), b = buckets.get(key) || {tokens: rateLimit.capacity, at: now};
+    const now = clock();
+    prune(now);
+    const b = buckets.get(key) || {tokens: rateLimit.capacity, at: now};
     b.tokens = Math.min(rateLimit.capacity, b.tokens + (now - b.at) / 1000 * rateLimit.refill_per_sec); b.at = now;
     if (b.tokens < 1) { buckets.set(key, b); return true; }
     b.tokens -= 1; buckets.set(key, b); return false;
@@ -112,20 +122,21 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
     'GET /api/v1/portfolio': ctx => market.portfolio(ctx.auth.actor),
     'GET /api/v1/wallet/balance': ctx => market.wallet(ctx.auth.actor),
     'GET /api/v1/settlements/:id': ctx => ({settlement: market.getSettlement(ctx.params[0], ctx.auth.actor)}),
-    'GET /api/v1/evidence': () => ({evidence: market.listEvidence()}),
+    'GET /api/v1/evidence': ctx => ({evidence: market.listEvidence(ctx.auth.actor)}),
     'GET /api/v1/evidence/catalog': () => ({source_repository: bundle ? bundle.source_repository : null, source_commit: bundle ? bundle.source_commit : null,
       packages: [...bundleEnvelopes.values()].map(p => ({package_hash: p.envelope.package_hash, claim_id: p.claim_id, methodology_key: p.methodology_key, supersedes: p.supersedes || null,
         evaluation_status: p.envelope.document.evaluation.status, imported: market.s.evidence.has(p.envelope.package_hash)})),
       events: bundle ? bundle.impact_events.map(e => ({event_id: e.event_id, type: e.type, claims: e.claims.length, relayed: market.s.events.has('naft:' + bundle.source_commit.slice(0, 12) + ':' + e.event_id)})) : []}),
-    'GET /api/v1/evidence/:id': ctx => { ensure(/^[0-9a-f]{64}$/.test(ctx.rawParam), 'INVALID_EVIDENCE_ID', 400); return {evidence: market.getEvidence(ctx.rawParam)}; },
+    'GET /api/v1/evidence/:id': ctx => { ensure(/^[0-9a-f]{64}$/.test(ctx.rawParam), 'INVALID_EVIDENCE_ID', 400); return {evidence: market.getEvidence(ctx.rawParam, ctx.auth.actor)}; },
     'GET /api/v1/risk/alerts': () => ({alerts: market.riskAlerts()}),
     'GET /api/v1/risk/reverifications': () => ({reverifications: market.reverifications()}),
+    'GET /api/v1/risk/held-settlements': () => ({settlements: market.heldSettlements()}),
     'GET /api/v1/audit/events': ctx => ({verification: market.s.audit.verify(), events: market.s.audit.query({subject: ctx.query.get('subject') || undefined, action: ctx.query.get('action') || undefined,
       limit: Math.min(500, Number.parseInt(ctx.query.get('limit') || '200', 10) || 200)})}),
     'POST /api/v1/admin/naft/relay-event': (ctx, body) => ({result: relayBundleEvent(body.bundle_event_id, ctx.auth.actor.user_id)}),
     'GET /api/v1/admin/invariants': () => market.invariants(),
     'GET /api/v1/openapi.json': () => openapi,
-    'GET /api/v1/health': () => ({status: 'ok', sandbox: true})
+    'GET /api/v1/health': () => { const j = market.journal.status(); return {status: j.writable ? 'ok' : 'degraded', writes: j.writable ? 'ACCEPTED' : 'STOPPED_JOURNAL_UNAVAILABLE', sandbox: true}; }
   };
 
   async function handle(req, res) {
@@ -157,7 +168,7 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
       if (r.auth === 'internal') {
         if (req.headers.authorization) fail('USER_TOKENS_NOT_ACCEPTED_ON_INTERNAL_API', 403);
         if (!isLoopback(req)) fail('INTERNAL_API_LOOPBACK_ONLY', 403);
-        const ts = Number.parseInt(String(req.headers['x-nftm-timestamp'] || ''), 10);
+        const rawTs = String(req.headers['x-nftm-timestamp'] || ''), ts = /^[0-9]{1,15}$/.test(rawTs) ? Number(rawTs) : NaN;   // digits only: no '123abc' or '1e12'
         return send(res, 200, {result: ingestSigned({timestamp_ms: ts, signature: String(req.headers['x-nftm-signature'] || ''), body})});
       }
       if (r.body) validate(r.body, body, 'body');

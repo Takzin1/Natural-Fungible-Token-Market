@@ -1736,6 +1736,50 @@
         }
       }
     },
+    "/api/v1/risk/held-settlements": {
+      "get": {
+        "summary": "Settlements on hold waiting for a release or unwind decision",
+        "tags": [
+          "Risk"
+        ],
+        "operationId": "get_api_v1_risk_held_settlements",
+        "security": [
+          {
+            "sandboxSession": []
+          }
+        ],
+        "x-roles": [
+          "RISK_OFFICER",
+          "MARKET_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Role or tenant blocked"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict (state, idempotency or fail-closed rule)"
+          },
+          "422": {
+            "description": "Verification failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
     "/api/v1/risk/reverifications/{id}/decision": {
       "post": {
         "summary": "Human decision: RESUME, REQUEST_MORE_EVIDENCE or DELIST",

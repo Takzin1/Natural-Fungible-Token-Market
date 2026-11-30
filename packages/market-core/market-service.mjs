@@ -96,6 +96,8 @@ export class MarketService {
     } catch (error) {
       tx.rollback();
       if (!(error instanceof MarketError)) throw error;
+      // A journal failure is a storage outcome, not a business rejection; the journal is now write-stopped.
+      if (/^JOURNAL_/.test(error.code)) throw error;
       this.recordRejection(actor, command.type, requestHash, key, payload, error, now);
       throw error;
     }
@@ -243,8 +245,16 @@ export class MarketService {
   attemptSettlement(tx, stlId, now) {
     const st = this.s.settlements.get(stlId), asset = this.s.assets.get(st.asset_id);
     const health = pricingHealth(this.s.pricing, st.currency, now, PRICING_DEFAULTS);
+    // Delivery completes only while every asset-level condition still holds (evidence current and
+    // eligible, rights confirmed and unexpired, registry issued, no risk flag, source not silent).
+    const blocking = this.tradabilityOf(asset, now).reasons.filter(r => r !== 'MARKET_HALTED');
     let outcome;
     if (asset.market_status === 'SUSPENDED' || asset.market_status === 'DELISTED') outcome = {status: 'ON_HOLD', reason: 'ASSET_SUSPENDED'};
+    else if (blocking.length) {
+      outcome = {status: 'ON_HOLD', reason: 'ASSET_NOT_SETTLEABLE:' + blocking.join('+')};
+      this.alert(tx, now, {kind: 'SETTLEMENT_HELD', severity: 'MEDIUM', settlement_id: stlId, trade_id: st.trade_id, asset_id: st.asset_id, reasons: blocking,
+        message: 'Settlement held: asset conditions no longer hold. Release after they are restored, or unwind.'});
+    }
     else if (this.s.market.halted) outcome = {status: 'FAILED_RETRYABLE', reason: 'MARKET_HALTED'};
     else if (health.status !== 'OK') outcome = {status: 'FAILED_RETRYABLE', reason: 'PRICING_HALTED:' + health.reasons.join('+')};
     else {
@@ -546,13 +556,37 @@ export class MarketService {
     return this.settlementView(s);
   }
   retirementView(r) { const a = this.s.assets.get(r.asset_id); return {retirement_id: r.retirement_id, asset_id: r.asset_id, quantity: formatScaled(r.quantity, a.quantity_decimals), beneficiary_note: r.beneficiary_note, at: iso(r.at_ms), status: 'SIMULATED_RETIREMENT_NOT_REGISTRY_RETIREMENT'}; }
-  getEvidence(hash) {
-    const r = this.s.evidence.get(hash);
-    if (!r) fail('EVIDENCE_NOT_FOUND', 404);
-    const linked = [...this.s.assets.values()].filter(a => this.packageInLineage(a.evidence.package_hash, hash) || a.evidence.package_hash === hash).map(a => a.asset_id);
+  /** Assets whose evidence lineage contains `hash` (the package itself or one of its predecessors). */
+  linkedAssets(hash) { return [...this.s.assets.values()].filter(a => this.packageInLineage(a.evidence.package_hash, hash) || a.evidence.package_hash === hash).map(a => a.asset_id); }
+  /**
+   * Evidence visibility: staff see every package. Others see packages their own tenant imported and
+   * packages behind a registered asset (those are already referenced from the public asset view).
+   * A seller's imported-but-unlisted packages stay private to that seller.
+   */
+  evidenceVisible(record, actor, isLinked) {
+    if (!actor) return false;
+    if (actor.roles.includes('MARKET_ADMIN') || actor.roles.includes('RISK_OFFICER')) return true;
+    return record.imported_by === actor.tenant_id || (isLinked === undefined ? this.linkedAssets(record.package_hash).length > 0 : isLinked);
+  }
+  getEvidence(hash, actor) {
+    const r = this.s.evidence.get(hash), linked = r ? this.linkedAssets(hash) : [];
+    if (!r || !this.evidenceVisible(r, actor, linked.length > 0)) fail('EVIDENCE_NOT_FOUND', 404);
     return Object.assign(redactedView(r, this.config.field_ref_key), {linked_assets: linked});
   }
-  listEvidence() { return [...this.s.evidence.values()].map(r => ({package_hash: r.package_hash, kind: r.kind, claim_ids: r.claim_ids, methodology_key: r.methodology_key, status: r.status, eligible: r.eligible, supersedes: r.supersedes, superseded_by: r.superseded_by, evaluation_status: r.evaluation_status, imported_at: r.imported_at})); }
+  listEvidence(actor) {
+    const linked = new Set();
+    for (const a of this.s.assets.values()) for (let c = this.s.evidence.get(a.evidence.package_hash), g = 0; c && g < 1000; c = c.supersedes ? this.s.evidence.get(c.supersedes) : null, g++) linked.add(c.package_hash);
+    return [...this.s.evidence.values()].filter(r => this.evidenceVisible(r, actor, linked.has(r.package_hash)))
+      .map(r => ({package_hash: r.package_hash, kind: r.kind, claim_ids: r.claim_ids, methodology_key: r.methodology_key, status: r.status, eligible: r.eligible, supersedes: r.supersedes, superseded_by: r.superseded_by, evaluation_status: r.evaluation_status, imported_at: r.imported_at}));
+  }
+  /** Settlements waiting for a risk decision (staff view). */
+  heldSettlements() {
+    return [...this.s.settlements.values()].filter(s => s.status === 'ON_HOLD').map(s => {
+      const a = this.s.assets.get(s.asset_id), last = s.attempts[s.attempts.length - 1];
+      return Object.assign(this.settlementView(s), {quantity: formatScaled(s.quantity, a.quantity_decimals), asset_title: a.title, asset_market_status: a.market_status,
+        hold_reason: last ? last.reason : null, release_allowed: a.market_status === 'LISTABLE'});
+    }).reverse();
+  }
   riskAlerts() { return [...this.s.alerts.values()].reverse(); }
   reverifications() {
     const now = this.clock();
@@ -579,7 +613,71 @@ export class MarketService {
       if (instrument.startsWith('ASSET:') && !account.startsWith('REGISTRY-ISSUER')) held.set(instrument, (held.get(instrument) || 0n) + v);
     }
     for (const a of this.s.assets.values()) if ((held.get('ASSET:' + a.asset_id) || 0n) !== BigInt(a.quantity_total)) problems.push('ASSET_SUPPLY:' + a.asset_id);
-    return {ledger: tb, audit, problems, ok: tb.balanced && audit.status === 'VALID' && problems.length === 0};
+    const checks = this.stateInvariants(problems);
+    return {ledger: tb, audit, problems, checks, ok: tb.balanced && audit.status === 'VALID' && problems.length === 0};
+  }
+  /**
+   * Cross-checks between the ledger and the market records. Each check recomputes an expected
+   * balance from the records and compares it with the ledger, so a command that updated one side
+   * without the other is detected.
+   */
+  stateInvariants(problems) {
+    const L = this.s.ledger, live = o => o.status === 'OPEN' || o.status === 'PARTIALLY_FILLED';
+    const instrumentOf = o => o.side === 'BUY' ? o.currency : 'ASSET:' + o.asset_id;
+    // 1. Reservations: every RESERVED balance equals what open orders still reserve; closed orders reserve nothing.
+    const expected = new Map();
+    for (const o of this.s.orders.values()) {
+      if (o.remaining < 0n || o.spent > o.reserved) problems.push('ORDER_AMOUNTS:' + o.order_id);
+      if (live(o)) { const k = ACCOUNTS.reserved(o.tenant) + '|' + instrumentOf(o); expected.set(k, (expected.get(k) || 0n) + o.reserved - o.spent); }
+      else if (o.reserved !== o.spent) problems.push('CLOSED_ORDER_STILL_RESERVES:' + o.order_id);
+      if (live(o) && o.remaining === 0n) problems.push('LIVE_ORDER_WITHOUT_REMAINING:' + o.order_id);
+    }
+    for (const [k, v] of L.balances) if (/:RESERVED\|/.test(k) && v !== (expected.get(k) || 0n)) problems.push('RESERVATION_MISMATCH:' + k);
+    for (const [k, v] of expected) if (L.balances.get(k) === undefined && v !== 0n) problems.push('RESERVATION_MISSING:' + k);
+    // 2. Clearing (DvP): an unsettled settlement holds exactly both legs; a settled or unwound one holds nothing.
+    const open = new Set(['PENDING', 'FAILED_RETRYABLE', 'ON_HOLD']), clearingSeen = new Set();
+    for (const st of this.s.settlements.values()) {
+      const c = ACCOUNTS.clearing(st.settlement_id), isOpen = open.has(st.status);
+      clearingSeen.add(c);
+      if (L.balance(c, st.currency) !== (isOpen ? st.buyer_pays : 0n) || L.balance(c, 'ASSET:' + st.asset_id) !== (isOpen ? st.quantity : 0n)) problems.push('CLEARING_MISMATCH:' + st.settlement_id);
+      if (st.status === 'SETTLED' && !st.settled_at_ms) problems.push('SETTLED_WITHOUT_TIME:' + st.settlement_id);
+      if (st.buyer_pays !== st.seller_receives + st.fees) problems.push('SETTLEMENT_AMOUNTS:' + st.settlement_id);
+      if (!this.s.trades.has(st.trade_id)) problems.push('SETTLEMENT_WITHOUT_TRADE:' + st.settlement_id);
+    }
+    for (const [k, v] of L.balances) { const account = k.split('|')[0]; if (account.startsWith('CLEARING:') && v !== 0n && !clearingSeen.has(account)) problems.push('ORPHAN_CLEARING:' + k); }
+    // 3. Fees and retirements equal the records that produced them.
+    const fees = new Map();
+    for (const st of this.s.settlements.values()) if (st.status === 'SETTLED') fees.set(st.currency, (fees.get(st.currency) || 0n) + st.fees);
+    for (const code of SETTLEMENT_CURRENCIES) if (L.balance(ACCOUNTS.fees, code) !== (fees.get(code) || 0n)) problems.push('FEES_MISMATCH:' + code);
+    const retired = new Map();
+    for (const r of this.s.retirements.values()) retired.set(r.asset_id, (retired.get(r.asset_id) || 0n) + r.quantity);
+    for (const a of this.s.assets.values()) {
+      const q = retired.get(a.asset_id) || 0n;
+      if (L.balance(ACCOUNTS.retired, 'ASSET:' + a.asset_id) !== q || BigInt(a.retired_quantity) !== q) problems.push('RETIREMENT_MISMATCH:' + a.asset_id);
+    }
+    // 4. Books: exactly the live orders, in price-time priority, never crossed; no live order on a stopped asset.
+    const inBook = new Set();
+    for (const b of this.s.books.values()) {
+      for (const [side, list] of [['BUY', b.bids], ['SELL', b.asks]]) {
+        for (let i = 0; i < list.length; i++) {
+          const e = list[i], o = this.s.orders.get(e.order_id);
+          if (!o || !live(o) || o.side !== side || o.asset_id !== b.asset_id || o.currency !== b.currency || o.price !== e.price || o.seq !== e.seq) problems.push('BOOK_ENTRY_INVALID:' + e.order_id);
+          if (inBook.has(e.order_id)) problems.push('BOOK_ENTRY_DUPLICATE:' + e.order_id);
+          inBook.add(e.order_id);
+          const prev = list[i - 1];
+          if (prev && !(side === 'BUY' ? prev.price > e.price || (prev.price === e.price && prev.seq < e.seq) : prev.price < e.price || (prev.price === e.price && prev.seq < e.seq))) problems.push('BOOK_PRIORITY:' + e.order_id);
+        }
+      }
+      if (b.bids[0] && b.asks[0] && b.bids[0].price >= b.asks[0].price) problems.push('BOOK_CROSSED:' + b.asset_id + '|' + b.currency);
+    }
+    for (const o of this.s.orders.values()) {
+      if (live(o) && !inBook.has(o.order_id)) problems.push('LIVE_ORDER_NOT_IN_BOOK:' + o.order_id);
+      if (live(o) && this.s.assets.get(o.asset_id).market_status !== 'LISTABLE') problems.push('LIVE_ORDER_ON_STOPPED_ASSET:' + o.order_id);
+    }
+    // 5. Every executed or rejected command left exactly one audit entry and one journal line.
+    const journalCount = this.journal.count, aligned = journalCount === this.s.audit.entries.length;
+    if (!aligned) problems.push('JOURNAL_AUDIT_MISALIGNED:' + journalCount + '/' + this.s.audit.entries.length);
+    return {reservations: expected.size, settlements: this.s.settlements.size, books: this.s.books.size, journal_records: journalCount, journal_audit_aligned: aligned};
   }
 }
 

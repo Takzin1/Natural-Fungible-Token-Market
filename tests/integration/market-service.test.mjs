@@ -14,7 +14,7 @@ const pkg = i => fixtures.bundle.packages[i];
 test('Definition of Done: import → verify → register → list → quote → buy → match → settle → event → targeted suspension → history kept → re-verify → resume', () => {
   const {market, ex, assets, event, ingest, importPackage} = newMarket();
   // 1-2. Evidence imported and verified during seeding through the normal command path.
-  const evidence = market.getEvidence(pkg(0).envelope.package_hash);
+  const evidence = market.getEvidence(pkg(0).envelope.package_hash, A.buyer);   // linked to a registered asset, so a buyer may see it
   assert.equal(evidence.status, 'CURRENT'); assert.equal(evidence.eligible, true);
   // 3. Independent synthetic asset: quantity declared by the registrant, research estimate not copied.
   const a = market.getAsset(assets[0].asset_id);

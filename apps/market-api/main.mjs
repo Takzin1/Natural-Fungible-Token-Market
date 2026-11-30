@@ -27,9 +27,20 @@ else {
   if (!existsSync(secretPath)) writeSecretFile(secretPath, randomBytes(32).toString('hex'));
   secret = readFileSync(secretPath, 'utf8').trim();
 }
-const journal = memory ? new MemoryJournal() : new FileJournal(dataDir);
+let journal, market;
 const fixtures = loadNaftFixtures();
-const market = new MarketService({tenants: TENANTS, journal});
+try {
+  journal = memory ? new MemoryJournal() : new FileJournal(dataDir);
+  market = new MarketService({tenants: TENANTS, journal});            // replays and verifies the journal
+} catch (error) {
+  // Fail closed: a broken chain, a corrupt line or a live lock holder stops the start; nothing is repaired silently.
+  console.error('NaFT Market did not start: ' + (error.code || error.message) + (error.detail ? ' ' + JSON.stringify(error.detail) : ''));
+  if (journal) journal.close();
+  process.exit(1);
+}
+const recovery = journal.status().recovery;
+if (recovery && recovery.stale_lock) console.log('Recovered a stale journal lock left by pid ' + recovery.stale_lock.pid + ' (kept as ' + recovery.stale_lock.moved_to + ').');
+if (recovery && recovery.torn_tail) console.log('Quarantined a torn final journal line (' + recovery.torn_tail.bytes + ' bytes, never acknowledged) to ' + recovery.torn_tail.quarantined_to + '.');
 if (journal.count === 0 && seed !== 'none') seedSandbox(market, {level: seed, fixtures});
 const app = createMarketApp({market, bundle: fixtures.bundle, internalSecret: secret});
 app.server.listen(port, '127.0.0.1', () => {

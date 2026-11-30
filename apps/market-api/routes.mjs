@@ -49,6 +49,7 @@ export const ROUTES = Object.freeze([
   R('GET', '/api/v1/risk/alerts', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Risk alerts and settled-trade risk notices', tag: 'Risk'}),
   R('POST', '/api/v1/risk/alerts/:id/ack', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], command: 'ACK_ALERT', param: 'alert_id', summary: 'Acknowledge an alert', tag: 'Risk'}),
   R('GET', '/api/v1/risk/reverifications', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Re-verification requests with unmet preconditions', tag: 'Risk'}),
+  R('GET', '/api/v1/risk/held-settlements', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Settlements on hold waiting for a release or unwind decision', tag: 'Risk'}),
   R('POST', '/api/v1/risk/reverifications/:id/decision', {auth: 'user', roles: ['RISK_OFFICER'], command: 'DECIDE_REVERIFICATION', param: 'request_id', summary: 'Human decision: RESUME, REQUEST_MORE_EVIDENCE or DELIST', tag: 'Risk'}),
   R('GET', '/api/v1/audit/events', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Hash-chained audit log (latest first) with chain verification', tag: 'Audit', query: ['subject', 'action', 'limit']}),
   R('POST', '/api/v1/internal/impact-events', {auth: 'internal', command: 'INGEST_IMPACT_EVENT', summary: 'dMRV change event (HMAC-signed, loopback only, not for users)', tag: 'Internal', internal: true}),
