@@ -56,6 +56,7 @@ export class MarketService {
     this.s = {
       counters: {asset: 0, listing: 0, order: 0, trade: 0, settlement: 0, retirement: 0, quote: 0, reverification: 0, alert: 0, orderSeq: 0},
       assets: new Map(), orders: new Map(), books: new Map(), trades: new Map(), settlements: new Map(), retirements: new Map(), quotes: new Map(),
+      serialIndex: new Map(), claimIndex: new Map(),   // registry indexes: serial -> asset, claim key -> latest asset
       evidence: new Map(), pins: new Map(), alerts: new Map(), reverifications: new Map(), sources: new Map(), events: new Map(), idempotency: new Map(),
       market: {halted: false, halt_reason: null, halted_at_ms: null}, failure: Object.fromEntries(SETTLEMENT_CURRENCIES.map(c => [c, 0])),
       ledger: new Ledger(), audit: new AuditLog(), pricing: newPricingState()
@@ -622,12 +623,15 @@ const COMMANDS = {
   REGISTER_ASSET: {roles: ['SELLER'], schema: REGISTER_ASSET_SCHEMA,
     run(tx, actor, p, now) {
       const evidence = this.s.evidence.get(p.evidence.package_hash);
-      const existingSerials = new Set([...this.s.assets.values()].map(a => a.registry.registry_serial));
-      const activeClaimKeys = new Set([...this.s.assets.values()].filter(a => a.market_status !== 'DELISTED' && a.retirement_status !== 'RETIRED').map(a => a.claim_key));
+      // Indexed lookups (O(1)); an asset that is delisted or fully retired no longer blocks its claim key.
+      const existingSerials = {has: serial => this.s.serialIndex.has(serial)};
+      const activeClaimKeys = {has: claimKey => { const id = this.s.claimIndex.get(claimKey), a = id && this.s.assets.get(id); return !!a && a.market_status !== 'DELISTED' && a.retirement_status !== 'RETIRED'; }};
       const assetId = makeId('asset_id', this.s.counters.asset + 1);
       const asset = buildAsset(p, {assetId, ownerTenant: actor.tenant_id, nowMs: now, evidence, existingSerials, activeClaimKeys, rightsTtlMs: SYNTHETIC_REGISTRY.rights_ttl_ms, fieldRef: evidence ? evidence.field_ref : null});
       this.next(tx, 'asset');
       tx.put(this.s.assets, assetId, asset);
+      tx.put(this.s.serialIndex, asset.registry.registry_serial, assetId);
+      tx.put(this.s.claimIndex, asset.claim_key, assetId);
       this.s.ledger.transfer(tx, {at: iso(now), ref: assetId, memo: 'synthetic registry mock issuance', from: ACCOUNTS.registryIssuer, to: ACCOUNTS.available(actor.tenant_id), instrument: 'ASSET:' + assetId, amount: BigInt(asset.quantity_total)});
       return {subject: assetId, asset: this.assetView(this.s.assets.get(assetId), now), audit_summary: {serial: p.registry_serial, package_hash: p.evidence.package_hash, claim: p.evidence.research_claim_id}};
     }},

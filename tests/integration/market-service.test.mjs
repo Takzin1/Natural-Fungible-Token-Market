@@ -162,6 +162,21 @@ test('double sale, double counting, insufficient balance, indivisible lots, part
   assert.equal(inv.ok, true, JSON.stringify(inv));
 });
 
+test('a delisted asset releases its claim for a new registration; a failed registration leaves no index entry', () => {
+  const {market, ex, assets, event, ingest, importPackage} = newMarket();
+  ingest(event(0));
+  const rv = market.reverifications().find(r => r.asset_id === assets[2].asset_id);
+  ex(A.risk, 'DECIDE_REVERIFICATION', {request_id: rv.request_id, decision: 'DELIST', reason: 'Delisted in the test to free the research claim.'});
+  const successor = successorOf(pkg(2).claim_id, 'NAFT-SYNTHETIC@2');
+  importPackage(successor.envelope);
+  const reg = payload => ex(A.seller, 'REGISTER_ASSET', Object.assign({category: 'SOIL_CARBON', title: 're-registered', quantity: '5', quantity_decimals: 0, unit: 'tCO2e', country: 'JP', region: 'x', vintage: 2026, project_id: 'PRJ-X', divisible: true,
+    evidence: {kind: 'NAFT_COMPILER_PACKAGE', package_hash: successor.envelope.package_hash, research_claim_id: pkg(2).claim_id}}, payload));
+  assert.equal(codeOf(() => reg({registry_serial: 'SYN-SC-2026-0003'})), 'DUPLICATE_REGISTRY_SERIAL', 'serials are never reused');
+  assert.equal(reg({registry_serial: 'SYN-SC-2026-0099'}).asset.asset_id, 'AST-000006');
+  assert.equal(codeOf(() => reg({registry_serial: 'SYN-SC-2026-0100'})), 'DOUBLE_COUNTING_BLOCKED');
+  assert.equal(market.s.serialIndex.has('SYN-SC-2026-0100'), false, 'rolled back');
+});
+
 test('self-trade prevention, cancellation authorization (IDOR) and roles', () => {
   const {market, ex, assets} = newMarket();
   const id = assets[3].asset_id;

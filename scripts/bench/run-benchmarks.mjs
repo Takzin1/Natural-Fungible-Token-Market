@@ -75,7 +75,7 @@ function benchmarkA(n, journalKind) {
     const cancels = timedEach('cancels of resting bids', resting, id => ex(A.buyer2, 'CANCEL_ORDER', {order_id: id}));
     const inv = m.invariants();
     must(inv.ok, 'invariants A');
-    must(m.tradesList({limit: 1000000}).length === n, 'trade count');
+    must(m.s.trades.size === n, 'trade count');
     return {n_assets: n, n_orders: n * 3, journal: journalKind, phases: [registration, listing, matching, depth, quotes, cancels], trades: n, invariants_ok: inv.ok, audit_entries: m.s.audit.entries.length,
       heap_used_mb: +(process.memoryUsage().heapUsed / 1048576).toFixed(1)};
   } finally { journal.close(); if (dir) rmSync(dir, {recursive: true, force: true}); }
@@ -203,7 +203,7 @@ async function benchmarkD(requests) {
       must(held === 10n, 'supply of ' + id);
     }
     void serial;
-    return {requests, concurrent: true, accepted: ok, refused, trades: m.tradesList({limit: 1000000}).length, total_ms: +total.toFixed(1), requests_per_sec: +(requests / (total / 1000)).toFixed(1),
+    return {requests, concurrent: true, accepted: ok, refused, trades: m.s.trades.size, total_ms: +total.toFixed(1), requests_per_sec: +(requests / (total / 1000)).toFixed(1),
       ledger_balanced: inv.ledger.balanced, supply_conserved: true, audit_chain: inv.audit.status, negative_balances: inv.ledger.negatives.length,
       note: 'Commands are serialised inside one Node.js process; concurrency here is many simultaneous HTTP connections, not parallel writers.'};
   });
