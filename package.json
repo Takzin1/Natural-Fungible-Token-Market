@@ -14,7 +14,8 @@
     "bench": "node scripts/bench/run-benchmarks.mjs",
     "bench:repeat": "node scripts/bench/run-repeated.mjs --runs 5",
     "bench:quick": "node scripts/bench/run-benchmarks.mjs --quick",
-    "openapi": "node scripts/write-openapi.mjs"
+    "openapi": "node scripts/write-openapi.mjs",
+    "lint:ja": "node scripts/lint-ja.mjs"
   },
   "engines": {
     "node": ">=20"
