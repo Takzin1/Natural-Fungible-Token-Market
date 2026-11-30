@@ -8,3 +8,6 @@ node_modules/
 coverage/
 out/
 *.local.json
+
+# Local sandbox data (journal, generated internal secret)
+.nftm-data/

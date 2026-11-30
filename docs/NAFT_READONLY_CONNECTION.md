@@ -47,9 +47,20 @@ npm run demo:connected
 
 What it does **not** do: independently reproduce BlueCarbon science, attest origin, validate real-world rights, mint or sell actual credits, call APIs, process payments, or accept legal registry claims. The market still uses unrelated **synthetic entries** with `SYN-` serials. Research estimate amounts **never** increase market supply.
 
-## Further work
+## Status after P81 (2026-11-30)
 
-- A separate validated adapter for NaFT Core's agricultural compiler envelope (not identical to the BlueCarbon bridge receipt).
-- Automated build-to-build compatibility tests with a pinned upstream commit and reproducible synthetic input.
-- Provenance staleness checks before displaying mock listings; no real listing mechanism.
-- User interface in the research sandbox (currently CLI-only).
+The items listed here as further work in Bridge v1 are now implemented in the market sandbox. The BlueCarbon receipt path above is unchanged.
+
+- **Compiler Package Envelope adapter.** NaFT Core writes an offline bundle; the market verifies it in `packages/evidence-gateway` (see [EVIDENCE_GATEWAY](EVIDENCE_GATEWAY.md)).
+
+  ```sh
+  # In NaFT (branch with scripts/export-market-evidence.mjs, clean work tree)
+  node scripts/export-market-evidence.mjs --claims 8 --out bundle.json --pins pins.json
+  ```
+
+  Review the pins through an independent channel, then load them into the market.
+- **Pinned upstream compatibility.** `fixtures/naft/` was generated at NaFT commit `28c5edcb9b249eb37ac0351dbcaaea22a5259f0b`. The tests verify every envelope with the market's independently written checks.
+- **Provenance staleness.** Stale, revoked or superseded packages make assets non-tradable. NaFT impact events suspend only dependent assets (see [RISK_ENGINE](RISK_ENGINE.md)).
+- **User interface.** The sandbox UI is `apps/market-web`, served by `npm start`.
+
+Still not done: live synchronisation with a running NaFT service, mutual authentication between hosts, and independent publisher signatures.

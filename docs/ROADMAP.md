@@ -1,25 +1,41 @@
-# Research roadmap — demo first, production only after grant and review
+# Roadmap — market sandbox first, production only after legal and security review
 
-## Phase 0 — public prototype (this repository)
-- Separate public repository, no LICENSE.
-- Synthetic one-unit order match, no real execution, CLI demo.
-- Repeatable fixture and negative tests.
+## Done in P81 (research sandbox)
 
-## Phase 1 — hackathons and pre-grant demo
-- Read-only NaFT research receipt adapter + provenance verification.
-- Mock order book UI, asset search and quote timeline.
-- Test multi-currency assumptions, stale price and data discrepancies.
-- Simulated listing freeze when a supporting research package becomes stale.
-- Gather user feedback and objective benchmark measurements.
+- [x] Market-first architecture (`apps/`, `packages/`, `adapters/`), with the old `src/` kept as a compatibility layer.
+- [x] Environmental asset registry with separated identifiers and independent state axes, plus a double-counting guard.
+- [x] Evidence Gateway for NaFT Compiler Package Envelopes and BlueCarbon Bridge v1, with pins, source commit, lineage and redaction.
+- [x] Persistent market engine: limit orders, price-time priority, partial fills on divisible lots, cancellation, STP, reservations, halt, journal replay.
+- [x] Simulated stablecoin settlement: double-entry ledger, DvP clearing, fees, failures and retries, idempotency, hold and unwind.
+- [x] Testnet adapter gates. The allowlist is empty and the adapter is disabled.
+- [x] Pricing on BigInt fixed point, with assumption feeds and a health-based halt.
+- [x] Evidence-aware risk engine driven by NaFT impact analysis, with a human re-verification flow.
+- [x] HTTP API, OpenAPI, web UI, browser E2E, security and concurrency tests, benchmarks A–D.
 
-## Phase 2 — IPA MITOU Advanced spring application
-- Reproducible research evidence; unique technology claims backed by comparisons.
-- Architecture diagrams, research questions, risks and milestones.
-- Grant-ready large implementation plan, budget and evaluation methodology.
+## Done in the P81 quality pass (PR #3)
 
-## Phase 3 — only if funded and legally reviewed
-- Independent legal and registry/rights assessments.
-- Security review, consent, attestation, operational data governance.
-- Consider real integrations only after necessary permissions and security assurance.
+- [x] CI on Node 20/22/24 plus browser E2E (all green on `bd95240`).
+- [x] Code audit of state changes, double-entry ledger, DvP, idempotency and journal ([CODE_AUDIT_P81](CODE_AUDIT_P81.md)). Ten findings fixed, each with a test that failed before the fix.
+- [x] Crash recovery: SIGKILL under load, stale-lock takeover, torn-tail quarantine, and fail-stop on append failure.
+- [x] Revocation versus fill and settlement races, with invariants checked after every operation.
+- [x] Authorisation matrix derived from the route table, tenant isolation, and exact signature-window edges.
+- [x] Japanese UI pass with measured contrast, target size and mobile layout checks; held-settlement console.
+- [x] Benchmarks repeated five times in fresh processes, with conditions recorded.
 
-The phase plan does not imply funding approval, timing guarantees, credit issuance, or production readiness.
+## Next (research, no real value)
+
+0. **P82: Producer Revenue Distribution Engine and Japan-native Settlement**, simulated only. See [P82_PLAN](P82_PLAN.md).
+1. **Live NaFT link.** Run NaFT as a local service that signs and sequences impact events itself, with mTLS between hosts. Replace the offline bundle relay.
+2. **NaFT node-level engine.** Feed `eiApplyChange` deltas (`SEMANTIC_CHANGE` / `PROVENANCE_ONLY` / `NO_OP`) instead of legacy `analyzeImpact`. This removes the stale-but-unchanged noise on the NaFT side.
+3. **Market structure.** Add auctions for illiquid lots, IOC/FOK, an order-book data structure with O(log n) cancels, and per-organisation roles.
+4. **Storage.** Add snapshots plus a journal tail for faster restarts, and evaluate an embedded transactional store. Multi-process remains out of scope until a replicated design is reviewed.
+5. **Observability.** Add metrics, structured logs and alerting on invariant checks.
+6. **Usability research.** Run sessions with farmers, buyers and verifiers on the Japanese UI.
+
+## Only after funding, legal review and security review
+
+- Integration with a real registry for certified credits only, synchronised with registry transfer and retirement.
+- A real stablecoin testnet trial, only with explicit approval and an allowlist verified against issuer documentation.
+- AML/KYC, a real authentication and authorization stack, KMS/HSM, external security audit and governance.
+
+Conditions are listed in [LEGAL_AND_COMPLIANCE_BOUNDARIES](LEGAL_AND_COMPLIANCE_BOUNDARIES.md). This roadmap does not imply funding, timing, credit issuance or production readiness.
