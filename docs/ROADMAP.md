@@ -1,5 +1,11 @@
 # Roadmap — market sandbox first, production only after legal and security review
 
+| Item | Details |
+| --- | --- |
+| Readers | Reviewers, partners and contributors planning the next phases |
+| Purpose | What is done, what comes next in research, and what waits for legal and security review |
+| Verified by | Items marked done are covered by the tests in [TEST_REPORT](TEST_REPORT.md); planned items are not implemented |
+
 ## Done in P81 (research sandbox)
 
 - [x] Market-first architecture (`apps/`, `packages/`, `adapters/`), with the old `src/` kept as a compatibility layer.
@@ -21,6 +27,13 @@
 - [x] Authorisation matrix derived from the route table, tenant isolation, and exact signature-window edges.
 - [x] Japanese UI pass with measured contrast, target size and mobile layout checks; held-settlement console.
 - [x] Benchmarks repeated five times in fresh processes, with conditions recorded.
+
+## Done in P81.5 (documentation and Japanese UI wording)
+
+- [x] README rewritten for first-time readers (Japanese) with an English README, four architecture diagrams and a demo animation made from E2E screenshots.
+- [x] Technical documents revised with the yomiyasu skill; each states its readers, purpose, code and verification scope.
+- [x] UI display text moved to `apps/market-web/messages-ja.js`, with stop reasons and next steps for users. Internal codes and APIs are unchanged.
+- [x] `npm run lint:ja`: report-only Japanese writing check.
 
 ## Next (research, no real value)
 
