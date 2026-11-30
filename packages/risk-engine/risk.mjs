@@ -56,14 +56,15 @@ export function validateEventBody(body) { validate(EVENT_SCHEMA, body, 'event');
 /** Sequence bookkeeping for one source. Returns the classification of this delivery. */
 export function sequenceDecision(sourceState, sequence) {
   const s = sourceState || {next_expected: 1, received: [], gap_open: false};
-  if (s.received.includes(sequence)) return {kind: 'REPLAYED_SEQUENCE'};
+  // Everything below next_expected has been processed; a repeat of any of them is a replay.
+  if (sequence < s.next_expected || s.received.includes(sequence)) return {kind: 'REPLAYED_SEQUENCE'};
   const received = s.received.concat([sequence]).sort((a, b) => a - b);
   let next = s.next_expected;
   while (received.includes(next)) next++;
   const missing = [];
   const max = received[received.length - 1];
   for (let i = next; i < max; i++) if (!received.includes(i)) missing.push(i);
-  return {kind: sequence === s.next_expected ? 'IN_ORDER' : sequence > s.next_expected ? 'AHEAD_GAP' : 'LATE_FILL',
+  return {kind: sequence > s.next_expected ? 'AHEAD_GAP' : s.gap_open ? 'LATE_FILL' : 'IN_ORDER',
     next_state: {next_expected: next, received: received.filter(x => x >= next), gap_open: missing.length > 0, missing}};
 }
 

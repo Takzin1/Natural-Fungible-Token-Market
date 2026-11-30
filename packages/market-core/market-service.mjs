@@ -71,8 +71,9 @@ export class MarketService {
     if (!command || typeof command.type !== 'string' || !Object.prototype.hasOwnProperty.call(COMMANDS, command.type)) fail('UNKNOWN_COMMAND', 400);
     const key = command.idempotency_key;
     if (typeof key !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/.test(key)) fail('IDEMPOTENCY_KEY_REQUIRED', 400);
-    const payload = command.payload === undefined ? {} : command.payload;
-    assertJsonSafe(payload);
+    assertJsonSafe(command.payload === undefined ? {} : command.payload);
+    // Own copy: later mutation of the caller's object can change neither the journal nor the result.
+    const payload = command.payload === undefined ? {} : structuredClone(command.payload);
     const requestHash = hashObject({type: command.type, payload}), cacheKey = actor.user_id + '|' + key, cached = this.s.idempotency.get(cacheKey);
     if (cached) {
       if (cached.request_hash !== requestHash) fail('IDEMPOTENCY_KEY_REUSED_WITH_DIFFERENT_REQUEST', 409);
