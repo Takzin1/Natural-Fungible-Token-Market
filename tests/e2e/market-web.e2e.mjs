@@ -17,8 +17,9 @@ import {TENANTS, seedSandbox, loadNaftFixtures, actorOf, RELAY_ACTOR} from '../.
 const require = createRequire(import.meta.url);
 let chromium;
 try { ({chromium} = require('playwright')); } catch { console.log('E2E SKIPPED: playwright is not installed'); process.exit(2); }
-const shotsDir = process.argv.includes('--screenshots') ? process.argv[process.argv.indexOf('--screenshots') + 1] : null;
-if (shotsDir) mkdirSync(shotsDir, {recursive: true});
+const arg = name => process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : null;
+const shotsDir = arg('--screenshots'), framesDir = arg('--frames');   // --frames: one image per step of the flow, for the README animation
+for (const d of [shotsDir, framesDir]) if (d) mkdirSync(d, {recursive: true});
 
 const fixtures = loadNaftFixtures();
 const market = new MarketService({tenants: TENANTS, journal: new MemoryJournal()});
@@ -36,6 +37,7 @@ try {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   const shot = async name => { if (shotsDir) await page.screenshot({path: shotsDir + '/' + name + '.png', fullPage: false}); };
+  const frame = async name => { if (!framesDir) return; await page.evaluate(() => window.scrollTo(0, 0)); await page.screenshot({path: framesDir + '/' + name + '.png', fullPage: false}); };
   // Each toast increments data-seq. Waiting for a newer sequence number with a matching text does
   // not depend on animation frames or on the toast still being visible (CI machines are slower).
   let lastSeq = 0;
@@ -78,6 +80,7 @@ try {
   assert.equal(await page.locator('[data-testid=asset-table] tbody tr').count(), 5);
   assert.equal(await page.textContent('[data-testid=kpi-suspended]'), '0');
   await shot('01-market-overview');
+  await frame('f01-market');
   assert.deepEqual(await contrastFailures(), [], 'text contrast on the market overview');
   assert.ok(!/function|=>|undefined|\[object/.test(await page.textContent('main')), 'no code or placeholder text rendered');
   step('market overview lists 5 synthetic assets with the sandbox notice');
@@ -97,6 +100,7 @@ try {
   await page.click('#btn-register');
   assert.match(await toast(/を登録しました/), /AST-000006/);
   await shot('02-seller-dashboard');
+  await frame('f02-register');
   step('3. independent synthetic asset registered (quantity declared, not derived from research estimates)');
   await go('#/trade/AST-000006');
   await page.click('text=売り（出品）');
@@ -115,6 +119,7 @@ try {
   await page.waitForSelector('[data-testid=quote-total]');
   assert.match(await page.textContent('[data-testid=quote-total]'), /71\.213 SIM-USDC/);
   await shot('03-trading-quote');
+  await frame('f03-quote');
   assert.deepEqual(await contrastFailures(), [], 'text contrast on the trade page with a quote');
   step('5. SIM-USDC settlement quote with fee, final estimate, expiry and confidence');
   await page.click('#btn-order');
@@ -126,11 +131,13 @@ try {
   assert.match(await page.textContent('[data-testid=settlements]'), /決済済み（模擬）/);
   assert.match(await page.textContent('[data-testid=wallet-SIM-USDC]'), /19,928\.787/);
   await shot('04-portfolio');
+  await frame('f04-settled');
   step('8. simulated settlement and internal ledger reflected in wallet and holdings');
 
   // Admin relays NaFT's evidence revocation; only the dependent asset stops.
   await as('u-admin');
   await go('#/risk');
+  await frame('f05-relay');
   await page.click('[data-relay="naft-export-0002"]');
   assert.match(await toast(/影響を受けた資産 1件を停止/), /AST-000001/);
   step('9. NaFT EVIDENCE_REVOKED event relayed through the signed internal path');
@@ -140,9 +147,13 @@ try {
   assert.equal(suspendedRows, 1);
   assert.match(await page.textContent('[data-asset=AST-000001]'), /EVIDENCE_REVOKED/);
   await shot('05-market-after-revocation');
+  await frame('f06-suspended');
   step('10. only the affected asset is suspended, with the re-verification reason');
   await go('#/trade/AST-000001');
   await page.waitForSelector('[data-testid=trade-suspended]');
+  assert.match(await page.textContent('[data-testid=trade-suspended]'), /根拠の証憑が失効したため、新しい注文を受け付けていません/);
+  assert.match(await page.textContent('[data-testid=trade-suspended]'), /EVIDENCE_REVOKED/, 'the internal code stays visible for support');
+  await frame('f07-trade-stopped');
   assert.match(await page.textContent('[data-testid=trade-history]'), /決済済み（模擬）/);
   step('11. settled trade history retained after suspension');
 
@@ -155,8 +166,9 @@ try {
   await as('u-risk');
   await go('#/risk');
   const rv = page.locator('[data-testid=reverifications] tr', {hasText: 'AST-000001'}).first();
-  assert.match(await rv.textContent(), /前提条件はすべて充足/);
+  assert.match(await rv.textContent(), /再開の条件をすべて満たしています/);
   await shot('06-risk-console');
+  await frame('f08-reverify');
   assert.deepEqual(await contrastFailures(), [], 'text contrast on the risk console');
   await rv.locator('input[data-reason]').fill('NaFT の後継パッケージを独立ピンで検証済み。合成サンドボックスでの再開判断。');
   await rv.locator('button[data-resume]').click();
@@ -166,6 +178,7 @@ try {
   await go('#/asset/AST-000001');
   assert.match(await page.textContent('main'), /HUMAN_DECISION:RVR-/);
   await shot('07-asset-detail-resumed');
+  await frame('f09-resumed');
   step('12. re-verified with the successor package and returned to the market');
 
   await go('#/evidence/' + successor.envelope.package_hash);
@@ -188,7 +201,7 @@ try {
   await heldRow.scrollIntoViewIfNeeded();
   await shot('09-risk-held-settlement');
   await heldRow.locator('button[data-unwind]').click();
-  assert.match(await toast(/巻き戻し済み/), new RegExp(heldTrade.settlement_id));
+  assert.match(await toast(/双方へ返却済み/), new RegExp(heldTrade.settlement_id));
   assert.equal(market.s.settlements.get(heldTrade.settlement_id).status, 'UNWOUND');
   step('held settlement shown in the risk console; release blocked while suspended; unwound by the risk officer');
 
