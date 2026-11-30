@@ -10,8 +10,9 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
+<button type="button" id="skip" class="skip">本文へ移動</button>
 <div class="sandbox-banner" role="note">
-  <strong>研究用サンドボックス</strong>：表示される資産はすべて合成データ、残高は模擬単位（SIM-USDC / SIM-JPYC）です。実際の価値・認証済みクレジット・ステーブルコイン・ブロックチェーン取引は一切ありません。
+  <strong>研究用サンドボックス</strong><span class="banner-long">：表示される資産はすべて合成データ、残高は模擬単位（SIM-USDC / SIM-JPYC）です。実際の価値・認証済みクレジット・ステーブルコイン・ブロックチェーン取引は一切ありません。</span><span class="banner-short">：合成資産・模擬決済のみ。実際の価値・認証済みクレジット・ブロックチェーン取引はありません。</span>
 </div>
 <header class="topbar">
   <a class="brand" href="#/market"><span class="brand-mark" aria-hidden="true">N</span><span><b>NaFT Market</b><small>Evidence-backed Environmental Asset Market</small></span></a>
@@ -34,7 +35,7 @@
     </label>
   </div>
 </header>
-<div id="status-strip" class="status-strip" aria-live="polite"></div>
+<div id="status-strip" class="status-strip" aria-live="polite" aria-label="市場の状態"></div>
 <main id="view" tabindex="-1"></main>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <footer class="footer">

@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import {MarketService} from '../../packages/market-core/market-service.mjs';
 import {MemoryJournal} from '../../packages/market-core/journal.mjs';
 import {createMarketApp} from '../../apps/market-api/server.mjs';
-import {TENANTS, seedSandbox, loadNaftFixtures} from '../../apps/market-api/sandbox-config.mjs';
+import {TENANTS, seedSandbox, loadNaftFixtures, actorOf, RELAY_ACTOR} from '../../apps/market-api/sandbox-config.mjs';
 
 const require = createRequire(import.meta.url);
 let chromium;
@@ -36,11 +36,39 @@ try {
   page.on('pageerror', e => errors.push(String(e)));
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
   const shot = async name => { if (shotsDir) await page.screenshot({path: shotsDir + '/' + name + '.png', fullPage: false}); };
+  // Each toast increments data-seq. Waiting for a newer sequence number with a matching text does
+  // not depend on animation frames or on the toast still being visible (CI machines are slower).
+  let lastSeq = 0;
   const toast = async re => {
-    try { await page.waitForFunction(r => new RegExp(r).test(document.getElementById('toast').textContent) && document.getElementById('toast').classList.contains('show'), re.source, {timeout: 8000}); }
-    catch (error) { throw new Error('expected toast ' + re + ' but saw: ' + (await page.textContent('#toast'))); }
+    try {
+      const seq = await page.waitForFunction(([r, last]) => { const t = document.getElementById('toast'), n = Number(t.dataset.seq || 0); return n > last && new RegExp(r).test(t.textContent) ? n : false; },
+        [re.source, lastSeq], {timeout: 15000, polling: 50});
+      lastSeq = await seq.jsonValue();
+    } catch (error) { throw new Error('expected toast ' + re + ' but saw: ' + (await page.textContent('#toast')) + ' (seq ' + (await page.getAttribute('#toast', 'data-seq')) + ', last ' + lastSeq + ')'); }
     return page.textContent('#toast');
   };
+  /** WCAG 2.x contrast of every visible text run (alpha and opacity composited over its backgrounds). */
+  const contrastFailures = () => page.evaluate(() => {
+    const rgba = c => { const m = c.match(/[\d.]+/g) || [0, 0, 0, 0]; return [+m[0], +m[1], +m[2], m[3] === undefined ? 1 : +m[3]]; };
+    const over = (top, under) => { const a = top[3]; return [0, 1, 2].map(i => top[i] * a + under[i] * (1 - a)).concat([1]); };
+    const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
+    const background = el => { const layers = []; for (let e = el; e; e = e.parentElement) { const b = rgba(getComputedStyle(e).backgroundColor); if (b[3] > 0) layers.push(b); if (b[3] >= 1) break; }
+      return layers.reverse().reduce((acc, l) => over(l, acc), [255, 255, 255, 1]); };
+    const out = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      const el = n.parentElement, text = n.textContent.trim();
+      if (!text || !el || el.closest('button:disabled, [hidden], .toast, svg, option')) continue;
+      const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+      if (!r.width || !r.height || cs.visibility === 'hidden' || r.bottom < 0 || r.top > innerHeight * 3) continue;
+      let opacity = 1; for (let e = el; e; e = e.parentElement) opacity *= +getComputedStyle(e).opacity;
+      const bg = background(el), fg = over([...rgba(cs.color).slice(0, 3), rgba(cs.color)[3] * opacity], bg);
+      const L1 = lum(fg), L2 = lum(bg), ratio = (Math.max(L1, L2) + 0.05) / (Math.min(L1, L2) + 0.05);
+      const size = parseFloat(cs.fontSize), large = size >= 24 || (size >= 18.66 && +cs.fontWeight >= 700);
+      if (ratio < (large ? 3 : 4.5)) out.push(text.slice(0, 40) + ' ' + ratio.toFixed(2) + ':1 ' + cs.color + ' on rgb(' + bg.slice(0, 3).map(Math.round) + ') ' + size + 'px');
+    }
+    return out;
+  });
   const as = async userId => { await page.selectOption('#persona', userId); await toast(/サンドボックスに入りました/); };
   const go = async hash => { await page.evaluate(h => { location.hash = h; }, hash); await page.waitForTimeout(250); await page.waitForLoadState('networkidle'); };
 
@@ -50,6 +78,8 @@ try {
   assert.equal(await page.locator('[data-testid=asset-table] tbody tr').count(), 5);
   assert.equal(await page.textContent('[data-testid=kpi-suspended]'), '0');
   await shot('01-market-overview');
+  assert.deepEqual(await contrastFailures(), [], 'text contrast on the market overview');
+  assert.ok(!/function|=>|undefined|\[object/.test(await page.textContent('main')), 'no code or placeholder text rendered');
   step('market overview lists 5 synthetic assets with the sandbox notice');
 
   // Seller: import (verify) evidence, register an independent synthetic asset, list it.
@@ -85,6 +115,7 @@ try {
   await page.waitForSelector('[data-testid=quote-total]');
   assert.match(await page.textContent('[data-testid=quote-total]'), /71\.213 SIM-USDC/);
   await shot('03-trading-quote');
+  assert.deepEqual(await contrastFailures(), [], 'text contrast on the trade page with a quote');
   step('5. SIM-USDC settlement quote with fee, final estimate, expiry and confidence');
   await page.click('#btn-order');
   assert.match(await toast(/件約定しました/), /決済済み（模擬）/);
@@ -93,7 +124,7 @@ try {
   await page.waitForSelector('[data-testid=holdings] tbody tr');
   assert.match(await page.textContent('[data-testid=holdings]'), /AST-000001/);
   assert.match(await page.textContent('[data-testid=settlements]'), /決済済み（模擬）/);
-  assert.match(await page.textContent('[data-testid=wallet-SIM-USDC]'), /19928\.787/);
+  assert.match(await page.textContent('[data-testid=wallet-SIM-USDC]'), /19,928\.787/);
   await shot('04-portfolio');
   step('8. simulated settlement and internal ledger reflected in wallet and holdings');
 
@@ -126,6 +157,7 @@ try {
   const rv = page.locator('[data-testid=reverifications] tr', {hasText: 'AST-000001'}).first();
   assert.match(await rv.textContent(), /前提条件はすべて充足/);
   await shot('06-risk-console');
+  assert.deepEqual(await contrastFailures(), [], 'text contrast on the risk console');
   await rv.locator('input[data-reason]').fill('NaFT の後継パッケージを独立ピンで検証済み。合成サンドボックスでの再開判断。');
   await rv.locator('button[data-resume]').click();
   assert.match(await toast(/再開/), /RVR-/);
@@ -142,13 +174,52 @@ try {
   assert.ok(!/FARMER-DEMO|FIELD-NFTM/.test(detail), 'no farmer or raw field identifiers in the explorer');
   step('evidence explorer shows lineage without farmer or raw field identifiers');
 
-  // Mobile layout: no horizontal page scroll on the overview.
+  // Held settlement: a retry-pending settlement whose asset loses its rights confirmation is held;
+  // the risk officer unwinds it from the console (both legs returned, trade record kept).
+  const ex = (actor, type, payload) => market.execute(actor, {type, payload, idempotency_key: 'e2e-held-' + type + '-' + Date.now()});
+  ex(actorOf('u-admin'), 'SET_SETTLEMENT_FAILURE', {currency: 'SIM-USDC', count: 1});
+  const heldTrade = ex(actorOf('u-buyer-trade'), 'PLACE_ORDER', {asset_id: 'AST-000004', side: 'BUY', currency: 'SIM-USDC', price: '11.40', quantity: '3'}).trades[0];
+  ex(RELAY_ACTOR, 'INGEST_IMPACT_EVENT', {body: {event_id: 'e2e-rights-expired-1', source: 'naft-core:e2e-registry', sequence: 1, type: 'OWNERSHIP_VERIFICATION_EXPIRED', reason: 'E2E: mock rights confirmation expired', subject: {asset_ids: ['AST-000004']}}});
+  await go('#/market'); await go('#/risk');
+  const heldRow = page.locator('[data-held="' + heldTrade.settlement_id + '"]');
+  assert.match(await heldRow.textContent(), /AST-000004/);
+  assert.equal(await heldRow.locator('button[data-release]').isDisabled(), true, 'release is disabled while the asset is suspended');
+  await heldRow.locator('input[data-held-reason]').fill('取引の前提（模擬権利確認）が失われたため、双方へ返却して取引を成立させない。');
+  await heldRow.scrollIntoViewIfNeeded();
+  await shot('09-risk-held-settlement');
+  await heldRow.locator('button[data-unwind]').click();
+  assert.match(await toast(/巻き戻し済み/), new RegExp(heldTrade.settlement_id));
+  assert.equal(market.s.settlements.get(heldTrade.settlement_id).status, 'UNWOUND');
+  step('held settlement shown in the risk console; release blocked while suspended; unwound by the risk officer');
+
+  // Keyboard: the skip button and the tabs show a visible focus indicator (fresh load: Tab starts at the top).
+  await page.reload(); await page.waitForSelector('[data-testid=reverifications], [data-testid=held-settlements]');
+  await page.keyboard.press('Tab');
+  const skipFocus = await page.evaluate(() => { const e = document.activeElement, cs = getComputedStyle(e); return {id: e.id, outline: cs.outlineStyle, width: parseFloat(cs.outlineWidth), top: e.getBoundingClientRect().top}; });
+  assert.equal(skipFocus.id, 'skip'); assert.ok(skipFocus.outline !== 'none' && skipFocus.width >= 2 && skipFocus.top >= 0, JSON.stringify(skipFocus));
+  await page.focus('.nav a[data-nav=trade]'); await page.keyboard.press('Shift+Tab'); await page.keyboard.press('Tab');
+  const tabFocus = await page.evaluate(() => { const cs = getComputedStyle(document.activeElement); return {nav: document.activeElement.dataset.nav, outline: cs.outlineStyle, width: parseFloat(cs.outlineWidth)}; });
+  assert.ok(tabFocus.nav === 'trade' && tabFocus.outline !== 'none' && tabFocus.width >= 2, JSON.stringify(tabFocus));
+  step('keyboard focus is visible on the skip button and the navigation tabs');
+
+  // Mobile layout: no horizontal page scroll, compact header, readable cards, touch-sized targets, contrast.
   await page.setViewportSize({width: 375, height: 812});
   await go('#/market');
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.ok(overflow <= 1, 'horizontal overflow ' + overflow + 'px');
+  const layout = await page.evaluate(() => ({mainTop: Math.round(document.querySelector('main h1').getBoundingClientRect().top),
+    stacked: getComputedStyle(document.querySelector('[data-testid=asset-table] thead')).display === 'none',
+    small: [...document.querySelectorAll('button, select, input, .nav a, .btn-link')].filter(e => { const r = e.getBoundingClientRect(); return r.width && r.height && (r.height < 40 || r.width < 40); })
+      .map(e => (e.id || e.textContent.trim().slice(0, 12)) + ' ' + Math.round(e.getBoundingClientRect().width) + 'x' + Math.round(e.getBoundingClientRect().height))}));
+  assert.ok(layout.mainTop <= 380, 'page heading starts ' + layout.mainTop + 'px down (header too tall on mobile)');
+  assert.ok(layout.stacked, 'asset table switches to one card per row');
+  assert.deepEqual(layout.small, [], 'touch targets under 40px on mobile');
+  assert.deepEqual(await contrastFailures(), [], 'text contrast on mobile');
   await shot('08-mobile-market');
-  step('375px viewport: no horizontal page overflow (tables scroll inside their container)');
+  await go('#/risk');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth) <= 1, true, 'risk console fits 375px');
+  await shot('10-mobile-risk');
+  step('375px: no horizontal overflow, heading within ' + layout.mainTop + 'px, stacked cards, targets >= 40px, contrast >= 4.5:1');
 
   assert.deepEqual(errors, [], 'browser console/page errors');
   const inv = market.invariants();
