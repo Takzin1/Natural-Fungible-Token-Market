@@ -572,11 +572,12 @@ export class MarketService {
   invariants() {
     const tb = this.s.ledger.trialBalance(), audit = this.s.audit.verify(), problems = [];
     for (const o of this.s.orders.values()) if (o.remaining < 0n || o.spent > o.reserved) problems.push('ORDER:' + o.order_id);
-    for (const a of this.s.assets.values()) {
-      const inst = 'ASSET:' + a.asset_id; let total = 0n;
-      for (const [k, v] of this.s.ledger.balances) if (k.endsWith('|' + inst) && !k.startsWith('REGISTRY-ISSUER')) total += v;
-      if (total !== BigInt(a.quantity_total)) problems.push('ASSET_SUPPLY:' + a.asset_id);
+    const held = new Map();                                   // one pass over balances: units held outside the issuer, per asset
+    for (const [k, v] of this.s.ledger.balances) {
+      const [account, instrument] = k.split('|');
+      if (instrument.startsWith('ASSET:') && !account.startsWith('REGISTRY-ISSUER')) held.set(instrument, (held.get(instrument) || 0n) + v);
     }
+    for (const a of this.s.assets.values()) if ((held.get('ASSET:' + a.asset_id) || 0n) !== BigInt(a.quantity_total)) problems.push('ASSET_SUPPLY:' + a.asset_id);
     return {ledger: tb, audit, problems, ok: tb.balanced && audit.status === 'VALID' && problems.length === 0};
   }
 }
