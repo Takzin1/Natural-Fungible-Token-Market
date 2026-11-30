@@ -1,40 +1,15 @@
 // NaFT Market web client. Vanilla ES module; all data comes from the market API.
 // Rendering uses DOM nodes and textContent only (no HTML string interpolation).
 
+import {CODE_JA, REASON_JA, STOP_GUIDE_JA, EVENT_JA, ALERT_JA, LEVEL_JA, LIQUIDITY_JA, STATUS_JA, CAT_JA, PAGE_JA} from './messages-ja.js';
+
 const state = {token: null, user: null, display: 'JPY', personas: [], status: null, timer: null};
-const CODE_JA = {
-  ASSET_NOT_TRADABLE: 'この資産は現在取引できません', PRICING_HALTED: '価格情報の期限切れ・異常・ペッグ乖離のため新規決済を停止中です', MARKET_HALTED: '市場は緊急停止中です',
-  INSUFFICIENT_FUNDS: '模擬残高が不足しています', INSUFFICIENT_ASSET_BALANCE: '保有数量が不足しています（既に出品中の数量は拘束されています）', INDIVISIBLE_LOT_REQUIRES_FULL_QUANTITY: '分割不可のロットは全数量でのみ注文できます',
-  ROLE_BLOCKED: 'この操作の権限がありません', UNAUTHENTICATED: 'ログインしてください', QUOTE_EXPIRED: '見積の有効期限が切れました。再取得してください', QUOTE_MISMATCH: '見積と注文内容が一致しません',
-  REVERIFICATION_PRECONDITIONS_UNMET: '再開の前提条件を満たしていません', DOUBLE_COUNTING_BLOCKED: '同じ研究Claimに基づく有効な資産が既にあります（二重計上防止）', EVIDENCE_ALREADY_IMPORTED: 'この証憑パッケージは取り込み済みです',
-  EVIDENCE_VERIFICATION_FAILED: '証憑の検証に失敗しました', PREDECESSOR_PACKAGE_NOT_IMPORTED: '前の版のパッケージが取り込まれていません', DUPLICATE_REGISTRY_SERIAL: '同じ合成シリアルが既にあります',
-  RATE_LIMITED: 'リクエストが多すぎます。少し待ってください', EVENT_ALREADY_RELAYED: 'このイベントは中継済みです', SETTLEMENT_NOT_RETRYABLE: 'この決済は再試行できません',
-  SETTLEMENT_NOT_ON_HOLD: 'この決済は保留中ではありません', ASSET_STILL_SUSPENDED: '資産が取引停止中のため解除できません（先に再検証で再開してください）', REVERIFICATION_ALREADY_CLOSED: 'この再検証依頼は既に完了しています',
-  ORDER_NOT_CANCELLABLE: 'この注文は取り消せません', JOURNAL_UNAVAILABLE: '記録用ジャーナルが書き込み停止中のため受け付けできません（運用者による再起動と検証が必要です）',
-  INVALID_PRICE_OR_QUANTITY: '価格と数量は正の値を入力してください', INVALID_QUANTITY: '数量の形式が正しくありません', EVIDENCE_NOT_FOUND: '証憑が見つかりません（または閲覧権限がありません）'
-};
-/** Japanese for machine reasons; the code stays visible in parentheses for support and audit. */
-const REASON_JA = {MARKET_HALTED: '市場の緊急停止', MARKET_SUSPENDED: '取引停止中', MARKET_DELISTED: '上場廃止', REGISTRY_MOCK_CANCELLED: '模擬登録簿で取消', RIGHTS_RIGHTS_EXPIRED: '権利確認の期限切れ',
-  RIGHTS_RIGHTS_DISPUTED: '権利に係争', RIGHTS_CONFIRMATION_EXPIRED: '権利確認の期限切れ', RETIRED: '償却済み', DOUBLE_COUNTING_RISK: '二重計上の疑い', EVIDENCE_PACKAGE_MISSING: '証憑なし',
-  EVIDENCE_REVOKED: '証憑が失効', EVIDENCE_STALE: '証憑に変更あり', EVIDENCE_SUPERSEDED: '証憑に後継あり', EVIDENCE_NOT_ELIGIBLE: '証憑が不適格', RISK_FLAGS: 'リスクフラグ', EVIDENCE_SOURCE_SILENT: '証憑の発信元と通信断',
-  ASSET_SUSPENDED: '資産の取引停止', SIMULATED_FAILURE_INJECTED: '模擬障害の注入', ASSET_NOT_SETTLEABLE: '資産の条件を満たさない', USER: '利用者による取消', SELF_TRADE_PREVENTED: '自己取引防止'};
 const reasonJa = code => { const base = String(code).split(':')[0]; return (REASON_JA[code] || REASON_JA[base] || code) + (REASON_JA[code] || REASON_JA[base] ? '（' + code + '）' : ''); };
 const reasonsJa = list => list.map(reasonJa).join('、');
-const EVENT_JA = {METHODOLOGY_CHANGED: '方法論の変更', EVIDENCE_UPDATED: '証憑の更新', EVIDENCE_REVOKED: '証憑の失効', FIELD_IDENTITY_CHANGED: '圃場同一性の変更', ACTIVITY_CHANGED: '活動データの変更',
-  PARAMETER_CHANGED: '係数・パラメータの変更', HUMAN_ATTESTATION_STALE: '人の確認が古い', PACKAGE_SUPERSEDED: 'パッケージの置き換え', REGISTRY_STATUS_CHANGED: '登録簿状態の変更', OWNERSHIP_VERIFICATION_EXPIRED: '権利確認の期限切れ'};
-const ALERT_JA = {IMPACT_EVENT: ['NaFT 変更イベント', null], SETTLED_TRADE_RISK_NOTICE: ['決済済み約定へのリスク通知', '決済済みの約定の裏付け証憑が変わりました。約定記録は変更しません（調査と訂正の履歴のみ）。'],
-  SETTLEMENT_HELD: ['決済を保留', '資産の条件（証憑・権利など）が満たされなくなったため、受け渡しを保留しました。条件の回復後に解除するか、巻き戻してください。'],
-  MARKET_HALT: ['市場の緊急停止', null], MARKET_RESUMED: ['市場の再開', null]};
-const LEVEL_JA = {HIGH: '高', MEDIUM: '中', LOW: '低', INFO: '情報'};
-const LIQUIDITY_JA = {SUFFICIENT_AT_QUOTE_TIME: '見積時点で十分', PARTIAL: '一部のみ', NONE: 'なし'};
+/** The first stop reason with a user guide sentence, else a general one. */
+const stopGuide = reasons => { for (const r of reasons.slice().sort((a, b) => (a === 'MARKET_SUSPENDED') - (b === 'MARKET_SUSPENDED'))) { const g = STOP_GUIDE_JA[r] || STOP_GUIDE_JA[String(r).split(':')[0]]; if (g) return g; } return '取引の条件を満たしていないため、新しい注文を受け付けていません。'; };
 /** Thousands separators for decimal strings (no float conversion). */
 const num = v => typeof v === 'string' && /^-?[0-9]+(\.[0-9]+)?$/.test(v) ? v.replace(/^(-?[0-9]+)/, i => i.replace(/\B(?=([0-9]{3})+(?![0-9]))/g, ',')) : v;
-const STATUS_JA = {LISTABLE: '取引可能', SUSPENDED: '取引停止中', DELISTED: '上場廃止', CURRENT: '最新', STALE: '古い版（変更あり）', REVOKED: '失効', SUPERSEDED: '後継あり',
-  OPEN: '未約定', PARTIALLY_FILLED: '一部約定', FILLED: '約定済み', CANCELLED: '取消', SETTLED: '決済済み（模擬）', PENDING: '決済待ち', FAILED_RETRYABLE: '決済失敗（再試行可）', ON_HOLD: '保留（リスク対応中）', UNWOUND: '巻き戻し済み',
-  MOCK_ISSUED: '模擬発行済み', MOCK_CANCELLED: '模擬取消', MOCK_RIGHTS_CONFIRMED: '模擬確認済み', RIGHTS_EXPIRED: '確認期限切れ', NOT_CERTIFIED: '未認証', ACTIVE: '有効', PARTIALLY_RETIRED: '一部償却', RETIRED: '償却済み',
-  LOW_SYNTHETIC_UNIQUE: '低（合成・一意）', FLAGGED: '要確認', SEMANTIC_CHANGE: '検証内容の変更', PROVENANCE_ONLY: '来歴のみの変更', AUTO_REEVALUATED: '自動評価で問題なし', EVIDENCE_REQUIRED: '証憑不足',
-  HUMAN_REVIEW_REQUIRED: '人の判断が必要', UNSUPPORTED: '未対応', RESOLVED_RESUME: '再開', AUTO_ELIGIBILITY_RECONFIRMED: '自動で適格性を再確認'};
-const CAT_JA = {AGRI_CARBON: '農業由来カーボン', RICE_METHANE: '水田メタン削減', BIOCHAR: 'バイオ炭', SOIL_CARBON: '土壌炭素', FOREST_REMOVAL: '森林吸収', BLUE_CARBON: 'ブルーカーボン', OTHER_NATURE: 'その他の自然資本'};
 const ja = v => STATUS_JA[v] || v;
 
 // ------------------------------------------------------------------ DOM helpers
@@ -83,7 +58,7 @@ function toast(message, error = false) {
 function errorText(e) {
   const base = CODE_JA[e.code] || e.code || '失敗しました';
   const detail = Array.isArray(e.detail) ? '（' + e.detail.join(', ') + '）' : '';
-  return base + detail + ' [' + (e.code || 'ERROR') + ']';
+  return base + detail + '（コード：' + (e.code || 'ERROR') + '）';
 }
 
 // ------------------------------------------------------------------ API
@@ -120,11 +95,11 @@ async function renderStatus() {
   try { state.status = await api('GET', '/api/v1/market/status'); } catch { return; }
   const s = state.status, strip = document.getElementById('status-strip');
   strip.replaceChildren(
-    s.halted ? badge('市場 緊急停止中：' + s.halt_reason, 'danger') : badge('市場 稼働中（サンドボックス）', 'ok'),
+    s.halted ? badge('市場：緊急停止中（' + s.halt_reason + '）', 'danger') : badge('市場：稼働中（研究用サンドボックス）', 'ok'),
     badge('決済方式：' + (s.settlement_mode === 'SIMULATED' ? '模擬決済のみ' : s.settlement_mode), 'syn'),
-    ...Object.values(s.pricing_health).map(p => badge(p.currency + ' 価格健全性：' + (p.status === 'OK' ? '正常' : '停止（' + p.reasons.join(', ') + '）'), p.status === 'OK' ? 'ok' : 'danger')),
+    ...Object.values(s.pricing_health).map(p => badge(p.currency + ' の価格情報：' + (p.status === 'OK' ? '正常' : '停止中（' + p.reasons.join(', ') + '）'), p.status === 'OK' ? 'ok' : 'danger')),
     s.feeds.fx ? h('span', {class: 'muted fx-note', title: s.feeds.fx.source}, 'USD/JPY 仮定値 ' + s.feeds.fx.rate + '（市場データではありません・期限 ' + fmtTime(s.feeds.fx.expires_at) + '）') : badge('為替仮定値なし', 'danger'),
-    ...s.sources.filter(x => x.gap_open).map(x => badge('イベント欠落：' + x.source + ' #' + x.missing.join(','), 'danger')));
+    ...s.sources.filter(x => x.gap_open).map(x => badge('変更イベントの欠落：' + x.source + ' #' + x.missing.join(','), 'danger')));
 }
 
 // ------------------------------------------------------------------ views
@@ -143,11 +118,11 @@ async function renderMarket(view) {
   const listed = assets.filter(a => a.tradability.tradable).length, suspended = assets.filter(a => a.market_status === 'SUSPENDED').length;
   put(view, 
     h('h1', null, 'マーケット概要'),
-    h('p', {class: 'lead'}, '一次産業・自然資本の環境価値（合成）を、証憑の来歴と再検証状態とともに一覧します。価格は模擬決済単位で表示し、表示通貨は推計です。'),
+    h('p', {class: 'lead'}, '一次産業と自然資本の環境価値（すべて合成データ）を、根拠の証憑と再確認の状態とあわせて一覧します。価格は模擬の決済単位で、表示通貨での金額は仮定の為替による推計です。'),
     h('div', {class: 'grid three'},
       h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '登録資産（合成）'), h('b', {'data-testid': 'kpi-assets'}, String(assets.length))),
       h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '取引可能'), h('b', null, String(listed))),
-      h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '取引停止中（再検証待ち）'), h('b', {'data-testid': 'kpi-suspended'}, String(suspended)))),
+      h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '取引停止中（再確認待ち）'), h('b', {'data-testid': 'kpi-suspended'}, String(suspended)))),
     h('div', {class: 'card', style: null},
       h('div', {class: 'toolbar'}, h('label', {class: 'field'}, 'カテゴリ', cat), h('label', {class: 'field'}, '検索', search),
         h('button', {class: 'secondary', onclick: () => { sessionStorage.setItem('f-q', search.value.slice(0, 80)); render(); }}, '検索')),
@@ -211,16 +186,17 @@ async function renderTrade(view, assetId) {
     const body = {asset_id: assetId, side, currency, price: price.value.trim(), quantity: qty.value.trim()};
     if (quote && quote.side === side && quote.quantity === body.quantity && quote.currency === currency) body.quote_id = quote.quote_id;
     return api('POST', '/api/v1/orders', body);
-  }, r => r.result.trades.length ? r.result.trades.length + '件約定しました（' + r.result.trades.map(t => t.price + '×' + t.quantity + ' ' + ja(t.settlement_status)).join('、') + '）' : '注文を受け付けました（' + ja(r.result.order.status) + '）')}, '注文を発行');
+  }, r => r.result.trades.length ? r.result.trades.length + '件約定しました（' + r.result.trades.map(t => t.price + '×' + t.quantity + ' ' + ja(t.settlement_status)).join('、') + '）' : '注文を受け付けました（' + ja(r.result.order.status) + '）')}, 'この内容で注文する');
   const bookTable = (rows, cls) => table([{label: '価格', num: true}, {label: '数量', num: true}, ''], rows.map(r => h('tr', null, h('td', {class: 'num price'}, num(r.price)), h('td', {class: 'num'}, r.remaining), h('td', null, r.own ? badge('自社', 'info') : ''))), {class: cls, empty: '注文なし'});
   put(view, 
     h('h1', null, '取引'),
-    h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '資産', picker), h('label', {class: 'field'}, '決済通貨', curSel), h('a', {href: '#/asset/' + assetId}, '資産詳細・証憑を見る')),
-    asset.tradability.tradable ? null : h('div', {class: 'notice danger', 'data-testid': 'trade-suspended'}, h('b', null, 'この資産は現在取引停止中です。'), ' 理由：' + reasonsJa(asset.tradability.reasons) + (asset.suspension ? ' ／ 変更イベント：' + asset.suspension.reasons.map(r => (EVENT_JA[r.event_type] || r.event_type) + '（' + ja(r.classification) + '）').join('、') : '')),
+    h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '資産', picker), h('label', {class: 'field'}, '決済通貨', curSel), h('a', {href: '#/asset/' + assetId}, '資産の詳細と証憑を見る')),
+    asset.tradability.tradable ? null : h('div', {class: 'notice danger', 'data-testid': 'trade-suspended'}, h('b', null, 'この資産は現在取引停止中です。'), ' ' + stopGuide(asset.tradability.reasons),
+      h('span', {class: 'explain'}, '理由：' + reasonsJa(asset.tradability.reasons) + (asset.suspension ? ' ／ 変更イベント：' + asset.suspension.reasons.map(r => (EVENT_JA[r.event_type] || r.event_type) + '（' + ja(r.classification) + '）').join('、') : ''))),
     h('div', {class: 'grid two'},
       h('div', {class: 'card'}, h('h2', null, asset.title), h('p', {class: 'small muted'}, asset.methodology_key + ' ・ ' + asset.vintage + '年 ・ ' + asset.region + ' ・ ' + (asset.divisible ? '分割可能ロット（部分約定可）' : '分割不可ロット（全数量のみ）')),
         h('h3', null, '約定価格の推移（' + currency + '）'), chart(trades.filter(t => t.currency === currency)),
-        h('h3', null, 'オーダーブック（' + currency + '）'),
+        h('h3', null, '注文板（' + currency + '）'),
         h('div', {class: 'split'}, h('div', {class: 'bids'}, h('b', {class: 'small'}, '買い気配'), bookTable(book.bids, 'bids')), h('div', {class: 'asks'}, h('b', {class: 'small'}, '売り気配'), bookTable(book.asks, 'asks')))),
       h('div', {class: 'card'}, h('h2', null, '注文'),
         !state.user ? needLogin('注文') : h('div', null,
@@ -238,7 +214,7 @@ async function renderAsset(view, assetId) {
   const row = (label, explain, value) => [h('dt', null, term(label, explain)), h('dd', null, value)];
   put(view, h('h1', null, a.title), h('p', {class: 'lead'}, a.asset_id + ' ・ ', badge('合成資産（研究用サンドボックス）', 'syn'), ' ', statusBadge(a.market_status)),
     h('div', {class: 'notice'}, h('b', null, '研究用推計値と取引可能な合成資産は別物です。'), ' この資産の数量は登録者が宣言した合成の数量で、NaFT の研究推計値から作られていません（research_estimate：' + a.research_estimate.status + '）。正式な認証・登録簿上の発行・法的権利を示すものではありません。'),
-    a.suspension ? h('div', {class: 'notice danger', 'data-testid': 'asset-suspension'}, h('b', null, '取引停止中：'), a.suspension.reasons.map(r => (EVENT_JA[r.event_type] || r.event_type) + ' ' + r.event_type + '（' + ja(r.classification) + (r.safe_mode ? '・安全側停止 ' + r.safe_mode : '') + '）').join('、'), h('br'), '再検証依頼：' + (a.open_reverifications.join(', ') || 'なし')) : null,
+    a.suspension ? h('div', {class: 'notice danger', 'data-testid': 'asset-suspension'}, h('b', null, '取引停止中：'), stopGuide(a.tradability.reasons), h('br'), a.suspension.reasons.map(r => (EVENT_JA[r.event_type] || r.event_type) + ' ' + r.event_type + '（' + ja(r.classification) + (r.safe_mode ? '・安全側停止 ' + r.safe_mode : '') + '）').join('、'), h('br'), '再確認の依頼：' + (a.open_reverifications.join(', ') || 'なし')) : null,
     h('div', {class: 'grid two'},
       h('div', {class: 'card'}, h('h2', null, '状態（それぞれ独立に管理）'), h('dl', {class: 'kv'},
         row('取引可能性', 'すべての状態から導出', a.tradability.tradable ? badge('取引可能', 'ok') : h('span', null, badge('取引不可', 'danger'), ' ' + reasonsJa(a.tradability.reasons))),
@@ -247,7 +223,7 @@ async function renderAsset(view, assetId) {
         row('権利確認', '模擬確認。法的な権原確認ではありません', h('span', null, statusBadge(a.legal_rights_status), ' 期限 ' + fmtTime(a.rights_expires_at))),
         row('償却', 'サンドボックス内の模擬償却', h('span', null, statusBadge(a.retirement_status), ' ' + a.retired_quantity + ' / ' + a.quantity_total + ' ' + a.unit)),
         row('二重計上リスク', '同じ研究Claimを複数資産に使わない', statusBadge(a.double_counting_risk)),
-        row('最終再検証', '証憑の再確認で取引を再開した日時', fmtTime(a.last_reverified_at)),
+        row('最後の再確認', '証憑を再確認して取引を再開した日時', fmtTime(a.last_reverified_at)),
         row('リスクフラグ', '', a.risk_flags.length ? a.risk_flags.join(', ') : 'なし'))),
       h('div', {class: 'card'}, h('h2', null, '属性'), h('dl', {class: 'kv'},
         row('カテゴリ', 'カテゴリ登録は方法論対応を意味しません', CAT_JA[a.category]),
@@ -262,7 +238,7 @@ async function renderAsset(view, assetId) {
       row('研究Claim ID', 'NaFT の研究上の評価単位', h('span', {class: 'mono'}, a.evidence.research_claim_id)),
       row('証憑パッケージ', 'SHA-256（正規化JSON）', h('a', {class: 'mono', href: '#/evidence/' + a.evidence.package_hash, 'data-testid': 'evidence-link'}, a.evidence.package_hash)),
       row('パッケージ状態', '', h('span', null, statusBadge(a.evidence.status), ' ', a.evidence.eligible ? badge('取引適格', 'ok') : badge('不適格', 'danger'), ' ', a.evidence.evaluation_status ? ja(a.evidence.evaluation_status) : '')),
-      row('証憑の履歴', '再検証で後継パッケージに付け替えた履歴', h('ol', null, a.evidence.history.map(x => h('li', {class: 'small'}, h('span', {class: 'mono'}, short(x.package_hash)), ' ' + fmtTime(x.linked_at) + ' ' + x.reason))))),
+      row('証憑の履歴', '再確認で後継のパッケージに付け替えた履歴', h('ol', null, a.evidence.history.map(x => h('li', {class: 'small'}, h('span', {class: 'mono'}, short(x.package_hash)), ' ' + fmtTime(x.linked_at) + ' ' + x.reason))))),
       h('p', {class: 'explain'}, 'ハッシュの一致は、取り込んだバイト列が独立に固定した値と同じであることだけを示します。観測の真正性・科学的妥当性・権利保有の証明ではありません。')),
     h('p', null, h('a', {href: '#/trade/' + a.asset_id}, 'この資産を取引する →')));
 }
@@ -314,8 +290,8 @@ function settlementTable(rows) {
 }
 
 async function renderPortfolio(view) {
-  put(view, h('h1', null, 'ポートフォリオ'));
-  if (!state.user) { put(view, needLogin('ポートフォリオ')); return; }
+  put(view, h('h1', null, PAGE_JA.portfolio));
+  if (!state.user) { put(view, needLogin('保有と残高の確認')); return; }
   const p = await api('GET', '/api/v1/portfolio');
   const assetSel = h('select', {id: 'retire-asset'}, p.holdings.filter(x => x.available !== '0').map(x => h('option', {value: x.asset_id}, x.asset_id + ' ' + x.title + '（' + x.available + '）')));
   const retireQty = h('input', {id: 'retire-qty', value: '1', inputmode: 'decimal'}), note = h('input', {id: 'retire-note', value: '合成 サンドボックス償却', maxlength: 200});
@@ -338,8 +314,8 @@ async function renderPortfolio(view) {
 }
 
 async function renderEvidence(view, hash) {
-  put(view, h('h1', null, '証憑エクスプローラー'), h('p', {class: 'lead'}, '専門ユーザー向け：NaFT dMRV Core から取り込んだ証憑パッケージの来歴・方法論の版・ハッシュ・再検証の理由を表示します。農業者の情報と圃場の識別子は表示しません。'));
-  if (!state.user) { put(view, needLogin('証憑エクスプローラー')); return; }
+  put(view, h('h1', null, PAGE_JA.evidence), h('p', {class: 'lead'}, 'NaFT Core から取り込んだ証憑パッケージについて、来歴、方法論の版、ハッシュ、再確認の理由を表示します。生産者の情報と圃場の識別子は表示しません。'));
+  if (!state.user) { put(view, needLogin('証憑の確認')); return; }
   const {evidence} = await api('GET', '/api/v1/evidence');
   put(view, h('div', {class: 'card'}, table(['パッケージ', '種類', '研究Claim', '方法論', '評価', '状態', '系譜'], evidence.map(e => h('tr', null,
     h('td', null, h('a', {class: 'mono', href: '#/evidence/' + e.package_hash}, short(e.package_hash))), h('td', {class: 'small'}, e.kind), h('td', {class: 'mono'}, e.claim_ids.join(', ')), h('td', null, e.methodology_key),
@@ -361,26 +337,26 @@ async function renderEvidence(view, hash) {
 }
 
 async function renderRisk(view) {
-  put(view, h('h1', null, 'リスク・監査コンソール'), h('p', {class: 'lead'}, '取引停止の対象、影響を受けた証憑、再検証待ち、保留中の決済、監査イベントと管理者の判断。'));
-  if (!(has('RISK_OFFICER') || has('MARKET_ADMIN'))) { put(view, needLogin('リスク・監査コンソール（リスク管理者または市場管理者）')); return; }
+  put(view, h('h1', null, PAGE_JA.risk), h('p', {class: 'lead'}, '取引を止めた資産、影響を受けた証憑、再確認の依頼、保留中の決済、監査の記録と管理者の判断を確認します。'));
+  if (!(has('RISK_OFFICER') || has('MARKET_ADMIN'))) { put(view, needLogin('リスク管理と監査（リスク管理者か市場管理者）')); return; }
   const [{alerts}, {reverifications}, audit, inv, catalog, {assets}, {settlements: held}] = await Promise.all([api('GET', '/api/v1/risk/alerts'), api('GET', '/api/v1/risk/reverifications'), api('GET', '/api/v1/audit/events?limit=40'), api('GET', '/api/v1/admin/invariants'),
     api('GET', '/api/v1/evidence/catalog'), api('GET', '/api/v1/market/assets'), api('GET', '/api/v1/risk/held-settlements')]);
   if (has('MARKET_ADMIN')) {
     const reason = h('input', {id: 'halt-reason', value: 'サンドボックスでの緊急停止訓練', maxlength: 200});
-    put(view, h('div', {class: 'card'}, h('h2', null, 'NaFT dMRV 変更イベントの中継'),
-      h('p', {class: 'small muted'}, '読み込み済みの NaFT バンドル（' + (catalog.source_commit || '').slice(0, 12) + '）の影響解析イベントを、署名付きの内部経路で市場へ送ります。影響範囲は NaFT の解析結果と各パッケージの来歴グラフから絞り込みます。'),
+    put(view, h('div', {class: 'card'}, h('h2', null, 'NaFT Core の変更イベントを市場へ送る'),
+      h('p', {class: 'small muted'}, '読み込み済みの NaFT バンドル（' + (catalog.source_commit || '').slice(0, 12) + '）に含まれる影響解析のイベントを、署名付きの内部経路で市場へ送ります。停止する資産は、NaFT の解析結果と各パッケージの来歴グラフから絞り込みます。'),
       table(['イベント', '種類', 'Claim数', ''], catalog.events.map(e => h('tr', null, h('td', {class: 'mono id'}, e.event_id), h('td', null, EVENT_JA[e.type] || e.type, h('span', {class: 'explain'}, e.type)), h('td', {class: 'num'}, String(e.claims)),
-        h('td', null, e.relayed ? badge('中継済み', 'ok') : h('button', {class: 'small danger', 'data-relay': e.event_id, onclick: ev => act(ev.target, () => api('POST', '/api/v1/admin/naft/relay-event', {bundle_event_id: e.event_id}),
-          r => '影響を受けた資産 ' + r.result.affected_assets.length + '件を停止（' + (r.result.affected_assets.join(', ') || 'なし') + '）' + (r.result.safe_mode ? '・安全側停止 ' + r.result.safe_mode : ''))}, '中継する')))), {testid: 'relay-events'}),
-      h('h3', null, '緊急市場停止'), h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '理由', reason),
+        h('td', null, e.relayed ? badge('送信済み', 'ok') : h('button', {class: 'small danger', 'data-relay': e.event_id, onclick: ev => act(ev.target, () => api('POST', '/api/v1/admin/naft/relay-event', {bundle_event_id: e.event_id}),
+          r => '影響を受けた資産 ' + r.result.affected_assets.length + '件を停止（' + (r.result.affected_assets.join(', ') || 'なし') + '）' + (r.result.safe_mode ? '・安全側停止 ' + r.result.safe_mode : ''))}, '市場へ送る')))), {testid: 'relay-events'}),
+      h('h3', null, '市場の緊急停止'), h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '理由', reason),
         state.status && state.status.halted ? h('button', {onclick: e => act(e.target, () => api('POST', '/api/v1/admin/market/resume', {reason: reason.value}), '市場を再開しました')}, '市場を再開') : h('button', {class: 'danger', onclick: e => act(e.target, () => api('POST', '/api/v1/admin/market/halt', {reason: reason.value}), '市場を緊急停止しました')}, '緊急停止'))));
   }
   const decisionRow = r => {
     const reason = h('input', {value: '', placeholder: '判断理由（20文字以上）', maxlength: 2000, 'data-reason': r.request_id, 'aria-label': r.request_id + ' の判断理由'});
     const decide = d => e => act(e.target, () => api('POST', '/api/v1/risk/reverifications/' + r.request_id + '/decision', {decision: d, reason: reason.value}), x => r.request_id + '：' + ja(x.result.status));
     return h('tr', {'data-rv': r.request_id}, h('td', {class: 'mono id'}, r.request_id), h('td', {class: 'nowrap'}, h('a', {href: '#/asset/' + r.asset_id}, r.asset_id)), h('td', null, EVENT_JA[r.event_type] || r.event_type, h('span', {class: 'explain'}, r.event_type + ' ・ ' + ja(r.classification) + (r.requires_human ? '・人の判断が必要' : '・自動再確認対象'))),
-      h('td', null, r.status === 'OPEN' ? badge('再検証待ち', 'warn') : statusBadge(r.status), r.unmet_preconditions && r.unmet_preconditions.length ? h('span', {class: 'explain'}, '未充足：' + r.unmet_preconditions.join(', ')) : r.status === 'OPEN' ? h('span', {class: 'explain'}, '前提条件はすべて充足') : null),
-      h('td', null, r.status === 'OPEN' && has('RISK_OFFICER') ? h('div', null, reason, h('div', {class: 'row-actions'}, h('button', {class: 'small', 'data-resume': r.request_id, onclick: decide('RESUME')}, '再開'), h('button', {class: 'small secondary', onclick: decide('REQUEST_MORE_EVIDENCE')}, '追加証憑を要求'), h('button', {class: 'small danger', onclick: decide('DELIST')}, '上場廃止'))) : (r.decided_by ? '判断者 ' + r.decided_by : '')));
+      h('td', null, r.status === 'OPEN' ? badge('再確認待ち', 'warn') : statusBadge(r.status), r.unmet_preconditions && r.unmet_preconditions.length ? h('span', {class: 'explain'}, '未充足の条件：' + r.unmet_preconditions.join(', ')) : r.status === 'OPEN' ? h('span', {class: 'explain'}, '再開の条件をすべて満たしています') : null),
+      h('td', null, r.status === 'OPEN' && has('RISK_OFFICER') ? h('div', null, reason, h('div', {class: 'row-actions'}, h('button', {class: 'small', 'data-resume': r.request_id, onclick: decide('RESUME')}, '再開'), h('button', {class: 'small secondary', onclick: decide('REQUEST_MORE_EVIDENCE')}, '追加の証憑を求める'), h('button', {class: 'small danger', onclick: decide('DELIST')}, '上場廃止'))) : (r.decided_by ? '判断者 ' + r.decided_by : '')));
   };
   const heldRow = st => {
     const reason = h('input', {value: '', placeholder: '判断理由（20文字以上）', maxlength: 2000, 'data-held-reason': st.settlement_id, 'aria-label': st.settlement_id + ' の判断理由'});
@@ -388,26 +364,26 @@ async function renderRisk(view) {
     return h('tr', {'data-held': st.settlement_id}, h('td', {class: 'mono id'}, st.settlement_id), h('td', {class: 'nowrap'}, h('a', {href: '#/asset/' + st.asset_id}, st.asset_id), h('span', {class: 'explain'}, ja(st.asset_market_status))),
       h('td', {class: 'num nowrap'}, num(st.buyer_pays) + ' ' + st.currency, h('span', {class: 'explain'}, '数量 ' + st.quantity)), h('td', null, st.hold_reason ? reasonJa(st.hold_reason) : '—'),
       h('td', null, has('RISK_OFFICER') ? h('div', null, reason, h('div', {class: 'row-actions'},
-        h('button', {class: 'small', 'data-release': st.settlement_id, disabled: !st.release_allowed, title: st.release_allowed ? null : '資産が取引停止中のため解除できません', onclick: resolve('RELEASE')}, '解除して決済'),
-        h('button', {class: 'small danger', 'data-unwind': st.settlement_id, onclick: resolve('UNWIND')}, '巻き戻す'))) : '—'));
+        h('button', {class: 'small', 'data-release': st.settlement_id, disabled: !st.release_allowed, title: st.release_allowed ? null : '資産が取引停止中のため、保留を解除できません', onclick: resolve('RELEASE')}, '保留を解除して決済'),
+        h('button', {class: 'small danger', 'data-unwind': st.settlement_id, onclick: resolve('UNWIND')}, '取引を取り消して返却'))) : '—'));
   };
   const suspended = assets.filter(a => a.market_status === 'SUSPENDED');
   put(view, 
     h('div', {class: 'grid three'}, h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '取引停止中の資産'), h('b', {'data-testid': 'risk-suspended'}, String(suspended.length))),
-      h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '再検証待ち'), h('b', null, String(reverifications.filter(r => r.status === 'OPEN').length))),
-      h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '台帳保存則・監査連鎖'), h('b', {'data-testid': 'invariants'}, inv.ok ? '整合' : '不整合'))),
-    h('div', {class: 'card'}, h('h2', null, '再検証依頼'), table(['依頼', '資産', '変更イベント', '状態', '判断'], reverifications.map(decisionRow), {testid: 'reverifications', empty: '再検証依頼はありません', stack: true})),
-    h('div', {class: 'card'}, h('h2', null, '保留中の決済'), h('p', {class: 'small muted'}, '受け渡しを止めている模擬決済です。資産が再開され条件が戻っていれば「解除して決済」、取引を成立させない場合は「巻き戻す」（双方へ返却）を選びます。約定記録は変更しません。'),
+      h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '再確認待ち'), h('b', null, String(reverifications.filter(r => r.status === 'OPEN').length))),
+      h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '台帳と監査記録の整合'), h('b', {'data-testid': 'invariants'}, inv.ok ? '整合' : '不整合'))),
+    h('div', {class: 'card'}, h('h2', null, '再確認の依頼'), table(['依頼', '資産', '変更イベント', '状態', '判断'], reverifications.map(decisionRow), {testid: 'reverifications', empty: '再確認の依頼はありません', stack: true})),
+    h('div', {class: 'card'}, h('h2', null, '保留中の決済'), h('p', {class: 'small muted'}, '受け渡しを止めている模擬決済です。資産が再開されて条件が戻っていれば「保留を解除して決済」を、取引を成立させない場合は「取引を取り消して返却」（代金と資産を双方へ返す）を選びます。約定の記録は変更しません。'),
       table(['決済', '資産', {label: '買い手支払', num: true}, '保留理由', '判断'], held.map(heldRow), {testid: 'held-settlements', empty: '保留中の決済はありません', stack: true})),
     h('div', {class: 'card'}, h('h2', null, 'アラート・リスク通知'), table(['ID', '種類', '重要度', '内容', '日時'], alerts.slice(0, 50).map(a => { const [kindJa, msgJa] = ALERT_JA[a.kind] || [a.kind, null]; return h('tr', null, h('td', {class: 'mono id'}, a.alert_id), h('td', null, kindJa, h('span', {class: 'explain'}, a.kind)), h('td', null, badge(LEVEL_JA[a.severity] || a.severity, a.severity === 'HIGH' ? 'danger' : a.severity === 'MEDIUM' ? 'warn' : 'info')),
       h('td', {class: 'small'}, (msgJa || a.message || '') + (a.trade_id ? '（約定 ' + a.trade_id + ' は変更されません）' : '') + (a.affected_assets ? ' 対象：' + (a.affected_assets.join(', ') || 'なし') : ''), msgJa && a.message ? h('span', {class: 'explain'}, '原文：' + a.message) : null), h('td', null, fmtTime(a.created_at))); }), {testid: 'alerts', empty: 'アラートはありません', stack: true})),
-    h('div', {class: 'card'}, h('h2', null, '監査イベント'), h('p', {class: 'small'}, '連鎖検証：', audit.verification.status === 'VALID' ? badge('VALID（' + audit.verification.entries + '件）', 'ok') : badge('BROKEN', 'danger')),
+    h('div', {class: 'card'}, h('h2', null, '監査の記録'), h('p', {class: 'small'}, 'ハッシュ連鎖の検証：', audit.verification.status === 'VALID' ? badge('VALID（' + audit.verification.entries + '件）', 'ok') : badge('BROKEN', 'danger')),
       table(['#', '日時', '実行者', '操作', '対象'], audit.events.map(e => h('tr', null, h('td', null, String(e.seq)), h('td', {class: 'nowrap'}, fmtTime(e.at)), h('td', {class: 'mono id'}, e.actor), h('td', null, e.action), h('td', {class: 'mono'}, e.subject || '—'))), {testid: 'audit', stack: true})));
 }
 
 // ------------------------------------------------------------------ routing
 const ROUTES = {market: renderMarket, trade: renderTrade, asset: renderAsset, seller: renderSeller, portfolio: renderPortfolio, evidence: renderEvidence, risk: renderRisk};
-const TITLES = {market: 'マーケット', trade: '取引', asset: '資産詳細', seller: '出品管理', portfolio: 'ポートフォリオ', evidence: '証憑エクスプローラー', risk: 'リスク・監査'};
+const TITLES = PAGE_JA;
 let navigated = false;
 async function render() {
   const [, name = 'market', arg] = (location.hash || '#/market').split('/');

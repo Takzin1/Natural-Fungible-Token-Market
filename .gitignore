@@ -11,3 +11,6 @@ out/
 
 # Local sandbox data (journal, generated internal secret)
 .nftm-data/
+
+# yomiyasu check records (local runs of .claude/skills/yomiyasu/scripts/yomiyasu_check.py)
+.yomiyasu/

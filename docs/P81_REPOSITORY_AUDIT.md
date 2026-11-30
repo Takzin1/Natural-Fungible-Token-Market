@@ -1,5 +1,13 @@
 # P81 Repository Audit (Phase 0)
 
+| Item | Details |
+| --- | --- |
+| Readers | Reviewers who want the state of both repositories before P81 |
+| Purpose | Historical record of the Phase 0 audit: rules found, code inventory, NaFT contracts used, issues and the resulting plan |
+| Verified by | The commands and counts quoted below, as run on the audit date |
+
+This document is kept as written at the time of the audit. Later changes are described in [P81_IMPLEMENTATION_REPORT](P81_IMPLEMENTATION_REPORT.md) and [CODE_AUDIT_P81](CODE_AUDIT_P81.md).
+
 Audit date: 2026-11-30. Audited before any P81 change.
 
 | Repository | Ref | State |

@@ -1,5 +1,14 @@
 # NaFT → NFTM: Offline read-only connection (Bridge v1)
 
+| Item | Details |
+| --- | --- |
+| Readers | Engineers and researchers connecting NaFT Core outputs to the market |
+| Purpose | How NaFT outputs reach the market offline, what is checked, and what is not done |
+| Code | `scripts/connect-naft.mjs`, `src/naft-receipt-adapter.mjs` (Bridge v1, unchanged), `adapters/naft-core/evidence-bundle.mjs`, `packages/evidence-gateway/gateway.mjs` (P81) |
+| Verified by | `tests/naft-receipt-adapter.test.mjs`, `npm run demo:connected`, `tests/unit/engines.test.mjs`, `tests/unit/foundations.test.mjs` |
+
+The first sections describe Bridge v1 as written before P81 and are kept as the historical record. The current state is in [Status after P81](#status-after-p81-2026-11-30).
+
 ## Scope
 
 This adapter consumes the **actual published contract** of NaFT Core's BlueCarbon bridge receipt, `naft-edition-bridge-receipt/1`. It never copies the original evidence bytes or the NaFT implementation into NFTM. The `NaFT` and `NaFT_BlueCarbon_MRV_Edition` repositories remain untouched. This is an offline CLI connection, **not** live data synchronization or real market issuance.
@@ -63,4 +72,4 @@ The items listed here as further work in Bridge v1 are now implemented in the ma
 - **Provenance staleness.** Stale, revoked or superseded packages make assets non-tradable. NaFT impact events suspend only dependent assets (see [RISK_ENGINE](RISK_ENGINE.md)).
 - **User interface.** The sandbox UI is `apps/market-web`, served by `npm start`.
 
-Still not done: live synchronisation with a running NaFT service, mutual authentication between hosts, and independent publisher signatures.
+Still not done: live synchronisation with a running NaFT service, mutual authentication between hosts, and independent publisher signatures. The export script is on the NaFT branch `claude/confident-knuth-4zv6wi` ([NaFT PR #136](https://github.com/Takzin1/NaFT/pull/136), not merged); the demo pins in `fixtures/naft/` come from the same export run as the bundle, so they demonstrate the mechanism but are not an independent trust path.
