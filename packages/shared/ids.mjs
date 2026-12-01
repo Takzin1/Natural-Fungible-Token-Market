@@ -21,9 +21,18 @@ export const ID_KINDS = Object.freeze({
   retirement_id: {pattern: /^RET-[0-9]{6,}$/, issued_by: 'NFTM market', meaning: 'Simulated retirement; not a registry retirement'},
   quote_id: {pattern: /^QTE-[0-9]{6,}$/, issued_by: 'NFTM pricing engine', meaning: 'Expiring estimate, not an offer'},
   reverification_id: {pattern: /^RVR-[0-9]{6,}$/, issued_by: 'NFTM risk engine', meaning: 'Re-verification request for one asset'},
-  alert_id: {pattern: /^ALR-[0-9]{6,}$/, issued_by: 'NFTM risk engine', meaning: 'Risk alert or notice'}
+  alert_id: {pattern: /^ALR-[0-9]{6,}$/, issued_by: 'NFTM risk engine', meaning: 'Risk alert or notice'},
+  // P82 producer distribution. A producer_ref is a pseudonymous reference: no real name, account or field coordinates.
+  producer_ref: {pattern: /^PRD-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Synthetic producer (pseudonymous reference)'},
+  policy_id: {pattern: /^DPL-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'One version of a seller-declared distribution policy'},
+  run_id: {pattern: /^DRN-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Distribution of one settled trade'},
+  allocation_id: {pattern: /^ALC-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Amount allocated to one producer'},
+  adjustment_id: {pattern: /^ADJ-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Correction entry that references original allocations'},
+  payout_id: {pattern: /^PAY-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Simulated payout instruction (no real payment)'},
+  clawback_id: {pattern: /^CLB-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Simulated recovery claim record (never collected)'}
 });
-const PREFIX = {asset_id: 'AST', listing_id: 'LST', order_id: 'ORD', trade_id: 'TRD', settlement_id: 'STL', retirement_id: 'RET', quote_id: 'QTE', reverification_id: 'RVR', alert_id: 'ALR'};
+const PREFIX = {asset_id: 'AST', listing_id: 'LST', order_id: 'ORD', trade_id: 'TRD', settlement_id: 'STL', retirement_id: 'RET', quote_id: 'QTE', reverification_id: 'RVR', alert_id: 'ALR',
+  producer_ref: 'PRD', policy_id: 'DPL', run_id: 'DRN', allocation_id: 'ALC', adjustment_id: 'ADJ', payout_id: 'PAY', clawback_id: 'CLB'};
 
 export function makeId(kind, n) {
   if (!PREFIX[kind] || !Number.isSafeInteger(n) || n < 1) fail('INTERNAL_ID_KIND', 500);

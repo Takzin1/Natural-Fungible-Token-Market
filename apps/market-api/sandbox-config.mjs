@@ -8,17 +8,27 @@ import {DEFAULT_SANDBOX_FEEDS} from '../../adapters/fx/assumption-fx.mjs';
 
 const root = new URL('../../', import.meta.url);
 export const TENANTS = Object.freeze([
-  {tenant_id: 'T-FARM', display_name: '合成 みどり生産者組合'},
-  {tenant_id: 'T-FOOD', display_name: '合成 あおば食品'},
-  {tenant_id: 'T-TRADE', display_name: '合成 しおかぜ商事'},
-  {tenant_id: 'T-OPS', display_name: 'NaFT Market 運営（サンドボックス）'}
+  {tenant_id: 'T-FARM', display_name: '合成 みどり生産者組合', kind: 'COOP'},
+  {tenant_id: 'T-FOOD', display_name: '合成 あおば食品', kind: 'BUYER'},
+  {tenant_id: 'T-TRADE', display_name: '合成 しおかぜ商事', kind: 'BUYER'},
+  {tenant_id: 'T-OPS', display_name: 'NaFT Market 運営（サンドボックス）', kind: 'OPERATOR'},
+  // P82: one login tenant per synthetic producer, so a producer never shares a tenant (or a wallet view) with the cooperative.
+  {tenant_id: 'T-PRD-A', display_name: '合成 生産者 A', kind: 'PRODUCER'},
+  {tenant_id: 'T-PRD-B', display_name: '合成 生産者 B', kind: 'PRODUCER'},
+  {tenant_id: 'T-PRD-C', display_name: '合成 生産者 C', kind: 'PRODUCER'}
 ]);
 export const USERS = Object.freeze([
   {user_id: 'u-seller-farm', display_name: '出品者：みどり生産者組合', tenant_id: 'T-FARM', roles: ['TRADER', 'SELLER']},
   {user_id: 'u-buyer-food', display_name: '購入者：あおば食品', tenant_id: 'T-FOOD', roles: ['TRADER']},
   {user_id: 'u-buyer-trade', display_name: '購入者：しおかぜ商事', tenant_id: 'T-TRADE', roles: ['TRADER']},
   {user_id: 'u-risk', display_name: 'リスク管理者', tenant_id: 'T-OPS', roles: ['RISK_OFFICER']},
-  {user_id: 'u-admin', display_name: '市場管理者', tenant_id: 'T-OPS', roles: ['MARKET_ADMIN']}
+  {user_id: 'u-admin', display_name: '市場管理者', tenant_id: 'T-OPS', roles: ['MARKET_ADMIN']},
+  // P82: the cooperative's distribution staff (the creator and the approver of a policy must be different people).
+  {user_id: 'u-coop-admin', display_name: '組合の分配担当：みどり生産者組合', tenant_id: 'T-FARM', roles: ['COOP_ADMIN']},
+  {user_id: 'u-coop-approver', display_name: '組合の承認者：みどり生産者組合', tenant_id: 'T-FARM', roles: ['COOP_ADMIN']},
+  {user_id: 'u-producer-a', display_name: '生産者 A（合成）', tenant_id: 'T-PRD-A', roles: ['PRODUCER']},
+  {user_id: 'u-producer-b', display_name: '生産者 B（合成）', tenant_id: 'T-PRD-B', roles: ['PRODUCER']},
+  {user_id: 'u-producer-c', display_name: '生産者 C（合成）', tenant_id: 'T-PRD-C', roles: ['PRODUCER']}
 ]);
 export const RELAY_ACTOR = Object.freeze({user_id: 'internal:naft-relay', tenant_id: 'INTERNAL', roles: ['INTERNAL_EVENT_SOURCE']});
 export const actorOf = id => { const u = USERS.find(x => x.user_id === id); if (!u) throw new Error('UNKNOWN_SANDBOX_USER'); return {user_id: u.user_id, tenant_id: u.tenant_id, roles: u.roles.slice()}; };

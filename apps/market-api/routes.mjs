@@ -53,6 +53,29 @@ export const ROUTES = Object.freeze([
   R('POST', '/api/v1/risk/reverifications/:id/decision', {auth: 'user', roles: ['RISK_OFFICER'], command: 'DECIDE_REVERIFICATION', param: 'request_id', summary: 'Human decision: RESUME, REQUEST_MORE_EVIDENCE or DELIST', tag: 'Risk'}),
   R('GET', '/api/v1/audit/events', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Hash-chained audit log (latest first) with chain verification', tag: 'Audit', query: ['subject', 'action', 'limit']}),
   R('POST', '/api/v1/internal/impact-events', {auth: 'internal', command: 'INGEST_IMPACT_EVENT', summary: 'dMRV change event (HMAC-signed, loopback only, not for users)', tag: 'Internal', internal: true}),
+  // Producer distribution (P82; simulated payouts; never public)
+  R('POST', '/api/v1/distribution/producers', {auth: 'user', roles: ['COOP_ADMIN'], command: 'REGISTER_PRODUCER', summary: 'Register a synthetic producer (no real name, account or coordinates)', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/producers', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Producers of the caller’s cooperative (staff: all)', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/producers/:id/statement', {auth: 'user', roles: ['COOP_ADMIN', 'PRODUCER', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'One producer’s statement (the producer, the cooperative or staff; others get 404)', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/statements/me', {auth: 'user', roles: ['PRODUCER'], summary: 'Statements of the producers linked to the caller’s login', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/policies', {auth: 'user', roles: ['COOP_ADMIN'], command: 'CREATE_DISTRIBUTION_POLICY', summary: 'Create a distribution policy version (draft)', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/policies', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Distribution policies and versions', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/policies/:id/approve', {auth: 'user', roles: ['COOP_ADMIN'], command: 'APPROVE_DISTRIBUTION_POLICY', param: 'policy_id', summary: 'Approve a draft policy (approver must differ from creator)', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/settlements/:id/distribute', {auth: 'user', roles: ['COOP_ADMIN'], command: 'DISTRIBUTE_SETTLEMENT', param: 'settlement_id', summary: 'Distribute a settlement that completed before the policy was approved', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/runs', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Distribution runs (one per settled trade)', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/runs/:id', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'One run with its calculation basis and allocations', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/runs/:id/release-holdback', {auth: 'user', roles: ['COOP_ADMIN'], command: 'RELEASE_HOLDBACK', param: 'run_id', summary: 'Release a run’s holdback to producers by the pinned policy', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/adjustments', {auth: 'user', roles: ['COOP_ADMIN'], command: 'ADJUST_DISTRIBUTION', summary: 'Record a delisting adjustment or a policy correction (new entries only)', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/adjustments', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Adjustments and simulated recovery claims', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/payouts/prepare', {auth: 'user', roles: ['COOP_ADMIN'], command: 'PREPARE_PAYOUTS', summary: 'Create simulated payout instructions for releasable allocations', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/payouts/execute-due', {auth: 'user', roles: ['COOP_ADMIN'], command: 'EXECUTE_DUE_PAYOUTS', summary: 'Execute payouts whose value date has come (simulated; retries failed ones)', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/payouts/:id/confirm-arrival', {auth: 'user', roles: ['COOP_ADMIN'], command: 'CONFIRM_PAYOUT_ARRIVAL', param: 'payout_id', summary: 'Record a simulated arrival notice for a sent transfer', tag: 'Distribution'}),
+  R('POST', '/api/v1/distribution/payouts/:id/return', {auth: 'user', roles: ['COOP_ADMIN'], command: 'RETURN_PAYOUT', param: 'payout_id', summary: 'Cancel before sending, or simulate a recall (組戻し) after sending', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/payouts', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Simulated payout instructions', tag: 'Distribution'}),
+  R('GET', '/api/v1/distribution/schedule', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Open payouts by value date (business calendar, cutoff)', tag: 'Distribution'}),
+  R('GET', '/api/v1/risk/frozen-allocations', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Frozen producer allocations by asset, with reasons and resume conditions', tag: 'Risk'}),
+  R('GET', '/api/v1/settlement/rails', {auth: 'public', summary: 'Simulated payout rails and their properties (no bank or chain connection)', tag: 'Settlement'}),
+  R('GET', '/api/v1/settlement/calendar', {auth: 'public', summary: 'Synthetic business-day calendar (versioned offline data)', tag: 'Settlement', query: ['from', 'days']}),
   // Administration
   R('POST', '/api/v1/admin/feeds/fx', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'SET_FX', summary: 'Set the USD/JPY assumption feed', tag: 'Admin'}),
   R('POST', '/api/v1/admin/feeds/peg', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'SET_PEG', summary: 'Set a simulated peg assumption', tag: 'Admin'}),
@@ -61,6 +84,7 @@ export const ROUTES = Object.freeze([
   R('POST', '/api/v1/admin/market/halt', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'HALT_MARKET', summary: 'Emergency market halt', tag: 'Admin'}),
   R('POST', '/api/v1/admin/market/resume', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'RESUME_MARKET', summary: 'Resume after a halt', tag: 'Admin'}),
   R('POST', '/api/v1/admin/settlement/failure-injection', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'SET_SETTLEMENT_FAILURE', summary: 'Inject simulated settlement failures (testing)', tag: 'Admin'}),
+  R('POST', '/api/v1/admin/payouts/failure-injection', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'SET_PAYOUT_FAILURE', summary: 'Inject simulated payout failures per rail (testing)', tag: 'Admin'}),
   R('POST', '/api/v1/admin/naft/relay-event', {auth: 'user', roles: ['MARKET_ADMIN'], summary: 'Relay one impact event from the loaded NaFT bundle through the signed internal path', tag: 'Admin',
     body: {type: 'object', required: ['bundle_event_id'], properties: {bundle_event_id: {type: 'string', maxLength: 60}}}}),
   R('GET', '/api/v1/admin/invariants', {auth: 'user', roles: ['MARKET_ADMIN', 'RISK_OFFICER'], summary: 'Ledger conservation, supply and audit chain check', tag: 'Admin'}),
@@ -98,8 +122,8 @@ export function buildOpenApi() {
       409: {description: 'Conflict (state, idempotency or fail-closed rule)'}, 422: {description: 'Verification failed'}, 429: {description: 'Rate limited'}};
     (paths[p] = paths[p] || {})[r.method.toLowerCase()] = op;
   }
-  return {openapi: '3.1.0', info: {title: 'NaFT Market API (research sandbox)', version: '0.81.0',
-    description: 'Evidence-backed environmental asset market sandbox with simulated stablecoin settlement. Synthetic assets and SIM-USDC / SIM-JPYC only; no real value, no certified credits, no chain transactions.'},
+  return {openapi: '3.1.0', info: {title: 'NaFT Market API (research sandbox)', version: '0.82.0',
+    description: 'Evidence-backed environmental asset market sandbox with simulated settlement and simulated producer distribution. Synthetic assets, synthetic producers and SIM-USDC / SIM-JPYC / SIM-JPY only; no real value, no certified credits, no chain transactions, no bank connection.'},
     servers: [{url: 'http://127.0.0.1:8790'}], paths,
     components: {securitySchemes: {sandboxSession: {type: 'http', scheme: 'bearer', description: 'Token from POST /api/v1/session/demo-login (sandbox personas only)'},
       internalHmac: {type: 'apiKey', in: 'header', name: 'X-NFTM-Signature', description: 'hex HMAC-SHA256(secret, timestamp + "." + canonical JSON body); loopback only'}}}};

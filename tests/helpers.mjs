@@ -5,7 +5,22 @@ import {toImpactEvent} from '../adapters/naft-core/evidence-bundle.mjs';
 
 export const T0 = Date.parse('2026-11-30T00:00:00Z');
 export const fixtures = loadNaftFixtures();
-export const A = {seller: actorOf('u-seller-farm'), buyer: actorOf('u-buyer-food'), buyer2: actorOf('u-buyer-trade'), risk: actorOf('u-risk'), admin: actorOf('u-admin'), relay: RELAY_ACTOR};
+export const A = {seller: actorOf('u-seller-farm'), buyer: actorOf('u-buyer-food'), buyer2: actorOf('u-buyer-trade'), risk: actorOf('u-risk'), admin: actorOf('u-admin'), relay: RELAY_ACTOR,
+  coop: actorOf('u-coop-admin'), approver: actorOf('u-coop-approver'), prodA: actorOf('u-producer-a'), prodB: actorOf('u-producer-b'), prodC: actorOf('u-producer-c')};
+export const REASON = 'Synthetic sandbox decision recorded for the test run.';
+/**
+ * P82 fixture: three synthetic producers linked to their own login tenants, one approved policy
+ * (A 50%, B 30%, C 20%; MRV 3%, coop 2%, holdback 5%; T+0; no hold period) over the given assets.
+ */
+export function setupDistribution(m, {assets = ['AST-000001', 'AST-000003', 'AST-000004'], shares = [5000, 3000, 2000], deductions = {mrv_cost_bps: 300, coop_fee_bps: 200, holdback_bps: 500},
+  hold_period_days = 0, value_date_rule = 'T0', payout_rails, approve = true} = {}) {
+  const refs = ['A', 'B', 'C'].map((x, i) => m.ex(A.coop, 'REGISTER_PRODUCER', {display_name: '合成 生産者 ' + x, account_tenant: 'T-PRD-' + x,
+    ...(i === 0 ? {field_refs: [m.market.s.assets.get('AST-000001').permanent_field_ref]} : {})}).producer.producer_ref);
+  const policy = m.ex(A.coop, 'CREATE_DISTRIBUTION_POLICY', {asset_ids: assets, deductions, shares: refs.map((r, i) => ({producer_ref: r, bps: shares[i]})), hold_period_days, value_date_rule,
+    ...(payout_rails ? {payout_rails} : {})}).policy;
+  if (approve) m.ex(A.approver, 'APPROVE_DISTRIBUTION_POLICY', {policy_id: policy.policy_id, reason: REASON});
+  return {refs, policy_id: policy.policy_id};
+}
 
 export function newMarket({level = 'demo', config, journal} = {}) {
   const clock = {now: T0};
