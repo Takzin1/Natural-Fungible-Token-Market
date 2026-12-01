@@ -30,7 +30,42 @@ export const CODE_JA = {
   JOURNAL_UNAVAILABLE: '操作記録（ジャーナル）への書き込みを止めているため、受け付けできません。運用者による再起動と検証が必要です',
   INVALID_PRICE_OR_QUANTITY: '価格と数量には0より大きい値を入力してください',
   INVALID_QUANTITY: '数量の形式が正しくありません。小数点以下の桁数を確認してください',
-  EVIDENCE_NOT_FOUND: '証憑が見つからないか、閲覧の権限がありません'
+  EVIDENCE_NOT_FOUND: '証憑が見つからないか、閲覧の権限がありません',
+  // P82: producer distribution and simulated payouts
+  APPROVER_MUST_DIFFER_FROM_CREATOR: 'ポリシーを作成した人は承認できません。別の承認者の利用者で承認してください',
+  POLICY_SHARES_MUST_SUM_TO_10000_BPS: '生産者の割合の合計を 10,000 bps（100%）にしてください',
+  POLICY_SHARE_BPS_INVALID: '割合は 1 以上 10,000 以下の整数（bps）で入力してください',
+  POLICY_DUPLICATE_PRODUCER: '同じ生産者が2回含まれています',
+  POLICY_DEDUCTIONS_LEAVE_NOTHING_FOR_PRODUCERS: '控除の合計が 100% 以上のため、生産者に分配できません。控除の割合を見直してください',
+  UNKNOWN_PRODUCER: 'この組合に登録されていない生産者が含まれています',
+  PRODUCER_PERSONAL_DATA_SUSPECTED: '表示名に電話番号や口座番号のような数字の並びがあります。実在の個人の情報は登録できません',
+  ACCOUNT_TENANT_NOT_A_PRODUCER_TENANT: 'ログインの紐付け先が生産者の利用者ではありません',
+  ASSET_ALREADY_HAS_ACTIVE_POLICY: 'この資産には有効な別のポリシーがあります。同じポリシーの新しい版として作成してください',
+  POLICY_NOT_DRAFT: 'このポリシーは下書きではないため、承認できません',
+  SUPERSEDED_POLICY_NOT_ACTIVE: '置き換え元のポリシーが有効ではありません',
+  NO_ACTIVE_POLICY_FOR_ASSET: 'この資産に有効な分配ポリシーがありません',
+  SETTLEMENT_ALREADY_DISTRIBUTED: 'この決済は分配済みです（同じ決済を2回分配することはできません）',
+  SETTLEMENT_NOT_SETTLED: 'この決済はまだ完了していません。未決済の代金は分配できません',
+  COOP_FUNDS_INSUFFICIENT: '組合の模擬残高が足りないため、分配できません',
+  HOLDBACK_NOT_RELEASABLE: '保留分を払い出せる状態ではありません（保留中、払い出し済み、または調整済み）',
+  HOLDBACK_EMPTY: '保留分はありません',
+  ASSET_NOT_LISTABLE: '資産が取引停止中のため、この操作はできません',
+  ASSET_NOT_DELISTED: '資産が上場廃止になっていないため、上場廃止の調整は記録できません',
+  RUN_ALREADY_ADJUSTED: 'この分配は調整済みです',
+  RUN_HAS_OPEN_PAYOUTS: '振込の指図が残っています。先に取消か着金の確認をしてください',
+  RUN_NOT_ACTIVE: '分配が保留中か調整済みのため、訂正できません',
+  PAYOUT_IN_FLIGHT_RESOLVE_FIRST: '送金済みで着金を待っている振込があります。先に着金を確認するか組戻しをしてください',
+  CORRECTION_POLICY_NOT_A_NEWER_ACTIVE_VERSION: '訂正には、同じポリシーの承認済みの新しい版を選んでください',
+  CORRECTION_SHORTFALL_EXCEEDS_HOLDBACK: '支払済みの分を超える訂正で、不足額が保留分を上回ります。この訂正は記録できません',
+  PAYOUT_NOT_AWAITING_ARRIVAL: 'この振込は着金を待っていません',
+  PAYOUT_NOT_RETURNABLE: 'この振込は支払済みか取消済みのため、取消や組戻しはできません',
+  RAIL_NOT_REVERSIBLE: 'この決済手段では送金後の組戻しはできません',
+  RAIL_CURRENCY_MISMATCH: 'この決済手段では、その通貨を扱えません',
+  CALENDAR_OUT_OF_RANGE: '営業日カレンダーの対象期間外です。カレンダーの新しい版が必要です',
+  PRODUCER_NOT_FOUND: '生産者が見つからないか、閲覧の権限がありません',
+  RUN_NOT_FOUND: '分配が見つからないか、閲覧の権限がありません',
+  POLICY_NOT_FOUND: 'ポリシーが見つからないか、閲覧の権限がありません',
+  PAYOUT_NOT_FOUND: '振込が見つからないか、閲覧の権限がありません'
 };
 
 /** Short names for tradability and hold reasons (codes from the API). */
@@ -74,7 +109,9 @@ export const ALERT_JA = {
   IMPACT_EVENT: ['NaFT Core の変更イベント', null],
   SETTLED_TRADE_RISK_NOTICE: ['決済済みの約定へのリスク通知', '決済済みの約定の根拠になった証憑が変わりました。約定の記録は変更しません（調査と訂正の履歴だけを残します）。'],
   SETTLEMENT_HELD: ['決済の保留', '資産の条件（証憑、権利など）を満たさなくなったため、受け渡しを保留しました。条件が戻ったら保留を解除するか、取引を取り消して返却してください。'],
-  MARKET_HALT: ['市場の緊急停止', null], MARKET_RESUMED: ['市場の再開', null]
+  MARKET_HALT: ['市場の緊急停止', null], MARKET_RESUMED: ['市場の再開', null],
+  PAYOUT_IN_FLIGHT_AT_FREEZE: ['送金済みの振込がある間に保留', '資産を止めた時点で、模擬の振込が既に送金済みでした。組戻しをするか、着金を記録するかを組合が決めてください。'],
+  DISTRIBUTION_ADJUSTMENT_REQUIRED: ['分配の調整が必要', '上場廃止になった資産に、保留中の分配があります。組合が上場廃止の調整を記録するまで、保留のままです。']
 };
 
 export const LEVEL_JA = {HIGH: '高', MEDIUM: '中', LOW: '低', INFO: '情報'};
@@ -94,4 +131,19 @@ export const STATUS_JA = {
 export const CAT_JA = {AGRI_CARBON: '農業由来カーボン', RICE_METHANE: '水田メタン削減', BIOCHAR: 'バイオ炭', SOIL_CARBON: '土壌炭素', FOREST_REMOVAL: '森林吸収', BLUE_CARBON: 'ブルーカーボン', OTHER_NATURE: 'その他の自然資本'};
 
 /** Page names (navigation, headings and the browser tab title). */
-export const PAGE_JA = {market: 'マーケット', trade: '取引', asset: '資産の詳細', seller: '出品管理', portfolio: '保有と残高', evidence: '証憑を確認', risk: 'リスク管理と監査'};
+export const PAGE_JA = {market: 'マーケット', trade: '取引', asset: '資産の詳細', seller: '出品管理', portfolio: '保有と残高', evidence: '証憑を確認', risk: 'リスク管理と監査',
+  producer: '収益明細', coop: '分配の管理'};
+
+/** P82: states of allocations, payouts, policies and runs (kept apart from STATUS_JA, whose SUPERSEDED means an evidence successor). */
+export const DIST_STATUS_JA = {
+  ACCRUED: '計上済み（確定前）', RELEASABLE: '確定（振込の指図待ち）', FROZEN: '保留中', RELEASED: '支払済み（模擬）', ADJUSTED: '調整済み',
+  SCHEDULED: '振込予定', HELD: '保留中', FAILED_RETRYABLE: '振込に失敗（再実行できます）', SENT_AWAITING_ARRIVAL: '送金済み・着金待ち（模擬）', PAID: '支払済み（模擬）',
+  CANCELLED: '取消済み', RETURNED: '組戻し済み（模擬）',
+  DRAFT: '下書き（承認待ち）', ACTIVE: '有効', SUPERSEDED: '新しい版に置き換え済み', ADJUSTED_DELISTED: '上場廃止の調整済み',
+  RECORDED_SIMULATED_NOT_COLLECTED: '記録のみ（回収はしません）'
+};
+export const HOLDBACK_STATE_JA = {HELD: '組合で保留中', FROZEN: '凍結中', RELEASED: '生産者に払い出し済み', ADJUSTED: '調整で戻し済み'};
+export const ALLOCATION_KIND_JA = {PRIMARY: '売却代金の分配', HOLDBACK_RELEASE: '保留分の払い出し', CORRECTION: 'ポリシー訂正による再配分'};
+export const ADJUSTMENT_KIND_JA = {DELIST_REVERSAL: '上場廃止の調整', POLICY_CORRECTION: 'ポリシーの訂正'};
+export const VALUE_RULE_JA = {T0: '当日（T+0）', T1: '翌営業日（T+1）', IMMEDIATE: '即時（内部台帳）'};
+export const RAIL_ERROR_JA = {NOT_A_BUSINESS_DAY: '営業日ではない', PRICING_HALTED: '1 SIM-JPYC = 1円の仮定が使えない（ペッグか為替の仮定値の問題）', SIMULATED_FAILURE_INJECTED: '模擬障害の注入'};

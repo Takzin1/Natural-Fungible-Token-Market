@@ -248,7 +248,9 @@ export const distributionMethods = {
         in_flight_at_freeze: false, sealed_hash: null, instructed_by: actor.user_id, instructed_at_ms: now, history: [{at: iso(now), status: 'SCHEDULED', note: 'value date ' + vd}]});
       created.push(id);
     }
-    return {subject: 'payouts:' + coop, promoted, created: created.map(id => this.payoutView(this.s.payouts.get(id))), audit_summary: {promoted, created: created.length}};
+    // Compact rows: the result is kept in the idempotency cache, and one call can create thousands of instructions.
+    const row = p => ({payout_id: p.payout_id, producer_ref: p.producer_ref, asset_id: p.asset_id, rail: p.rail, value_rule: p.value_rule, value_date: p.value_date, status: p.status, amount: formatAmount(p.amount, p.currency), currency: p.currency});
+    return {subject: 'payouts:' + coop, promoted, created: created.map(id => row(this.s.payouts.get(id))), audit_summary: {promoted, created: created.length}};
   },
   executeDuePayouts(tx, actor, p, now) {
     const coop = this.coopOf(actor), today = localParts(DEFAULT_CALENDAR, now).date, out = [];
@@ -438,7 +440,7 @@ export const distributionMethods = {
   allocationView(a) {
     return Object.assign({allocation_id: a.allocation_id, run_id: a.run_id, producer_ref: a.producer_ref, asset_id: a.asset_id, kind: a.kind, bps: a.bps, status: a.status, frozen_from: a.frozen_from,
       policy_id: a.policy_id, policy_version: a.policy_version, policy_hash: a.policy_hash, rail: a.rail, value_rule: a.value_rule, payout_id: a.payout_id, releasable_at: iso(a.releasable_at_ms),
-      released_at: iso(a.released_at_ms), adjusted_by: a.adjusted_by, source_adjustment_id: a.source_adjustment_id, freeze_periods: a.freeze_periods.map(f => ({from: iso(f.from), to: iso(f.to), reason: f.reason})),
+      created_at: iso(a.created_at_ms), released_at: iso(a.released_at_ms), adjusted_by: a.adjusted_by, source_adjustment_id: a.source_adjustment_id, freeze_periods: a.freeze_periods.map(f => ({from: iso(f.from), to: iso(f.to), reason: f.reason})),
       sealed_hash: a.sealed_hash}, this.amountView(a.amount, a.currency));
   },
   runView(run, {withAllocations = true} = {}) {

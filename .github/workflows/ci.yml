@@ -25,10 +25,12 @@ jobs:
           package-manager-cache: false
       - name: Unit, integration, security, concurrency, revocation-race and crash-recovery tests (incl. the original 21)
         run: npm test
+        env:
+          NFTM_REQUIRE_ORACLE: '1'   # the P82 Python fractions oracle must run (python3 is on the runner), not be skipped
       - name: Legacy CLI demos stay compatible
         run: npm run demo > /dev/null && npm run demo:connected > /dev/null
       - name: Benchmark correctness gates (quick mode, no timing thresholds)
-        run: npm run bench:quick
+        run: npm run bench:quick && npm run bench:p82:quick
       - name: OpenAPI document is up to date
         run: npm run openapi && git diff --exit-code docs/openapi.json
   e2e:
@@ -44,3 +46,5 @@ jobs:
         run: npm install --no-save playwright@1.63.0 && npx playwright install --with-deps chromium
       - name: Browser E2E of the Definition-of-Done flow
         run: node tests/e2e/market-web.e2e.mjs
+      - name: Browser E2E of the P82 producer distribution flow (JUMP demo)
+        run: node tests/e2e/p82-distribution.e2e.mjs

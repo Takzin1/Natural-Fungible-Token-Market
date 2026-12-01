@@ -152,3 +152,31 @@ td .explain { margin-top: 2px; }
 @media (max-width: 720px) {
   .stack td:first-child a { display: inline-block; padding: 10px 0; }   /* the asset name is the main tap target of a card */
 }
+
+/* ---------------------------------------------------------------- P82: distribution pages */
+fieldset { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 0 0 12px; min-width: 0; }
+legend { font-weight: 700; font-size: 13px; color: var(--ink-2); padding: 0 4px; }
+label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 14px 4px 0; font-size: 14px; min-height: 32px; }
+label.check input { width: 18px; height: 18px; }
+input.short { width: 7.5em; }
+.ok-text { color: var(--ok); font-weight: 700; }
+.danger-text { color: var(--danger); font-weight: 700; }
+output { display: block; margin-top: 4px; font-size: 13px; }
+ul.plain { list-style: none; margin: 0; padding: 0; }
+ul.plain li { margin: 2px 0; }
+ol.calendar { list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; padding: 0; margin: 0; }
+ol.calendar li { border: 1px solid var(--line); border-radius: 6px; padding: 6px; font-weight: 700; text-align: center; }
+ol.calendar li.nbd { background: var(--danger-bg); color: var(--danger); }
+details > summary { cursor: pointer; min-height: 24px; color: var(--navy-900); font-weight: 700; }
+@media (max-width: 720px) {
+  ol.calendar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  input.short { width: 100%; }
+  label.check { min-height: 44px; }
+  details > summary { min-height: 44px; min-width: 44px; display: flex; align-items: center; padding: 0 6px; }
+  .stack td dl.kv { text-align: left; }
+}
+label.field { min-width: 0; max-width: 100%; }
+label.field select { max-width: 100%; text-overflow: ellipsis; }
+@media (max-width: 720px) {
+  [data-statement] .grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

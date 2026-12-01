@@ -10,7 +10,8 @@ import {commandRoles} from '../../packages/market-core/market-service.mjs';
 import {hashObject} from '../../packages/shared/canonical.mjs';
 import {signEvent, EVENT_SIGNATURE_WINDOW_MS} from '../../packages/risk-engine/risk.mjs';
 
-const DUMMY = {orders: 'ORD-999999', settlements: 'STL-999999', assets: 'AST-999999', alerts: 'ALR-999999', reverifications: 'RVR-999999', orderbook: 'AST-000001', evidence: 'f'.repeat(64)};
+const DUMMY = {orders: 'ORD-999999', settlements: 'STL-999999', assets: 'AST-999999', alerts: 'ALR-999999', reverifications: 'RVR-999999', orderbook: 'AST-000001', evidence: 'f'.repeat(64),
+  producers: 'PRD-999999', policies: 'DPL-999999', runs: 'DRN-999999', payouts: 'PAY-999999'};
 const concretePath = path => path.replace(/\/([a-z]+)\/:id/, (_, seg) => '/' + seg + '/' + DUMMY[seg]);
 const has = (roles, needed) => !needed || needed.some(r => roles.includes(r));
 
@@ -19,7 +20,8 @@ function stateFingerprint(market) {
   const s = market.s, m = map => [...map.entries()];
   return hashObject(JSON.parse(JSON.stringify({balances: m(s.ledger.balances), orders: m(s.orders), assets: m(s.assets), settlements: m(s.settlements), trades: m(s.trades),
     evidence: m(s.evidence), pins: s.pins.size, reverifications: m(s.reverifications), alerts: m(s.alerts), events: m(s.events), sources: m(s.sources), market: s.market, failure: s.failure,
-    retirements: m(s.retirements), quotes: m(s.quotes)}, (k, v) => typeof v === 'bigint' ? v.toString() : v)));
+    retirements: m(s.retirements), quotes: m(s.quotes), producers: m(s.producers), policies: m(s.policies), runs: m(s.runs), allocations: m(s.allocations), payouts: m(s.payouts),
+    adjustments: m(s.adjustments), clawbacks: m(s.clawbacks), payoutFailure: s.payoutFailure}, (k, v) => typeof v === 'bigint' ? v.toString() : v)));
 }
 
 test('route table: the HTTP role filter never grants more than the service command roles', () => {
@@ -103,6 +105,47 @@ test('tenant isolation: other tenants get the same 404 as a missing id, and noth
     assert.equal((await t.req('GET', '/api/v1/evidence/' + unlisted, undefined, {token: risk})).status, 200);
     const listed = fixtures.bundle.packages[0].envelope.package_hash;   // behind AST-000001, already referenced publicly
     assert.equal((await t.req('GET', '/api/v1/evidence/' + listed, undefined, {token: trade})).status, 200);
+    assert.equal(t.market.invariants().ok, true);
+  } finally { await t.close(); }
+});
+
+test('P82 distribution over HTTP: producers see only their own statement, others get the 404 of a missing id, public views show nothing', async () => {
+  const t = await startApp({clock: () => Date.parse('2026-11-30T00:00:00Z')});
+  try {
+    const tk = {};
+    for (const u of ['u-coop-admin', 'u-coop-approver', 'u-producer-a', 'u-producer-b', 'u-buyer-food', 'u-seller-farm', 'u-risk']) tk[u] = await t.login(u);
+    const refs = [];
+    for (const x of ['A', 'B', 'C']) refs.push((await t.req('POST', '/api/v1/distribution/producers', {display_name: '合成 生産者 ' + x, account_tenant: 'T-PRD-' + x}, {token: tk['u-coop-admin']})).json.result.producer.producer_ref);
+    const pol = (await t.req('POST', '/api/v1/distribution/policies', {asset_ids: ['AST-000001'], deductions: {mrv_cost_bps: 300, coop_fee_bps: 200, holdback_bps: 500},
+      shares: [{producer_ref: refs[0], bps: 5000}, {producer_ref: refs[1], bps: 3000}, {producer_ref: refs[2], bps: 2000}], hold_period_days: 0, value_date_rule: 'T0'}, {token: tk['u-coop-admin']})).json.result.policy;
+    const self = await t.req('POST', '/api/v1/distribution/policies/' + pol.policy_id + '/approve', {reason: 'Synthetic approval in the HTTP test.'}, {token: tk['u-coop-admin']});
+    assert.deepEqual([self.status, self.json.error.code], [409, 'APPROVER_MUST_DIFFER_FROM_CREATOR']);
+    assert.equal((await t.req('POST', '/api/v1/distribution/policies/' + pol.policy_id + '/approve', {reason: 'Synthetic approval in the HTTP test.'}, {token: tk['u-coop-approver']})).status, 200);
+    await t.req('POST', '/api/v1/orders', {asset_id: 'AST-000001', side: 'SELL', currency: 'SIM-JPYC', price: '2100', quantity: '10'}, {token: tk['u-seller-farm']});
+    const fill = (await t.req('POST', '/api/v1/orders', {asset_id: 'AST-000001', side: 'BUY', currency: 'SIM-JPYC', price: '2100', quantity: '10'}, {token: tk['u-buyer-food']})).json.result.trades[0];
+    const mine = (await t.req('GET', '/api/v1/distribution/statements/me', undefined, {token: tk['u-producer-a']})).json.statements;
+    assert.equal(mine.length, 1); assert.equal(mine[0].producer.producer_ref, refs[0]);
+    assert.equal((await t.req('GET', '/api/v1/distribution/producers/' + refs[0] + '/statement', undefined, {token: tk['u-producer-a']})).status, 200);
+    const before = stateFingerprint(t.market);
+    const other = await t.req('GET', '/api/v1/distribution/producers/' + refs[0] + '/statement', undefined, {token: tk['u-producer-b']});
+    const missing = await t.req('GET', '/api/v1/distribution/producers/PRD-999999/statement', undefined, {token: tk['u-producer-b']});
+    assert.deepEqual([other.status, other.json.error.code], [404, 'PRODUCER_NOT_FOUND']);
+    assert.deepEqual([missing.status, missing.json.error.code], [other.status, other.json.error.code], 'no existence leak between producers');
+    assert.equal((await t.req('GET', '/api/v1/distribution/producers/' + refs[0] + '/statement', undefined, {token: tk['u-buyer-food']})).status, 403);
+    assert.equal((await t.req('GET', '/api/v1/distribution/runs', undefined, {token: tk['u-producer-a']})).status, 403, 'producers never see runs (other producers’ amounts)');
+    assert.equal((await t.req('GET', '/api/v1/distribution/producers/' + refs[0] + '/statement', undefined, {token: tk['u-coop-admin']})).status, 200);
+    assert.equal((await t.req('GET', '/api/v1/risk/frozen-allocations', undefined, {token: tk['u-risk']})).status, 200);
+    assert.equal(stateFingerprint(t.market), before);
+    // Public views carry no producer, run or payout data.
+    for (const path of ['/api/v1/market/assets', '/api/v1/market/assets/AST-000001', '/api/v1/market/trades', '/api/v1/market/status', '/api/v1/market/orderbook/AST-000001?currency=SIM-JPYC']) {
+      const text = (await t.req('GET', path)).text;
+      assert.doesNotMatch(text, /PRD-\d|DRN-\d|PAY-\d|ALC-\d|DPL-\d|producer/i, path);
+    }
+    const buyerView = JSON.stringify((await t.req('GET', '/api/v1/settlements/' + fill.settlement_id, undefined, {token: tk['u-buyer-food']})).json);
+    assert.doesNotMatch(buyerView, /PRD-\d|DRN-\d/, 'the buyer sees the settlement, not the seller’s distribution');
+    // The OpenAPI document lists no public distribution route.
+    const spec = (await t.req('GET', '/api/v1/openapi.json')).json;
+    for (const [path, ops] of Object.entries(spec.paths)) if (path.startsWith('/api/v1/distribution/')) for (const op of Object.values(ops)) assert.deepEqual(op.security, [{sandboxSession: []}], path);
     assert.equal(t.market.invariants().ok, true);
   } finally { await t.close(); }
 });

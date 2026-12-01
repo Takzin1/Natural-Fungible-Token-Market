@@ -1,7 +1,8 @@
 // NaFT Market web client. Vanilla ES module; all data comes from the market API.
 // Rendering uses DOM nodes and textContent only (no HTML string interpolation).
 
-import {CODE_JA, REASON_JA, STOP_GUIDE_JA, EVENT_JA, ALERT_JA, LEVEL_JA, LIQUIDITY_JA, STATUS_JA, CAT_JA, PAGE_JA} from './messages-ja.js';
+import {CODE_JA, REASON_JA, STOP_GUIDE_JA, EVENT_JA, ALERT_JA, LEVEL_JA, LIQUIDITY_JA, STATUS_JA, CAT_JA, PAGE_JA,
+  DIST_STATUS_JA, ALLOCATION_KIND_JA, ADJUSTMENT_KIND_JA, VALUE_RULE_JA, RAIL_ERROR_JA, HOLDBACK_STATE_JA} from './messages-ja.js';
 
 const state = {token: null, user: null, display: 'JPY', personas: [], status: null, timer: null};
 const reasonJa = code => { const base = String(code).split(':')[0]; return (REASON_JA[code] || REASON_JA[base] || code) + (REASON_JA[code] || REASON_JA[base] ? '（' + code + '）' : ''); };
@@ -56,7 +57,7 @@ function toast(message, error = false) {
   clearTimeout(t._timer); t._timer = setTimeout(() => { t.className = 'toast'; }, error ? 10000 : 6000);
 }
 function errorText(e) {
-  const base = CODE_JA[e.code] || e.code || '失敗しました';
+  const base = CODE_JA[e.code] || CODE_JA[String(e.code || '').split(':')[0]] || e.code || '失敗しました';
   const detail = Array.isArray(e.detail) ? '（' + e.detail.join(', ') + '）' : '';
   return base + detail + '（コード：' + (e.code || 'ERROR') + '）';
 }
@@ -126,11 +127,11 @@ async function renderMarket(view) {
     h('div', {class: 'card', style: null},
       h('div', {class: 'toolbar'}, h('label', {class: 'field'}, 'カテゴリ', cat), h('label', {class: 'field'}, '検索', search),
         h('button', {class: 'secondary', onclick: () => { sessionStorage.setItem('f-q', search.value.slice(0, 80)); render(); }}, '検索')),
-      table(['資産', 'カテゴリ', '方法論・ビンテージ', '地域', {label: '最良売気配', sub: 'SIM-USDC', num: true}, {label: '最良売気配', sub: 'SIM-JPYC', num: true}, '直近約定', '状態', ''],
+      table(['資産', 'カテゴリ', '方法論・ビンテージ', '地域', {label: '最良売気配', sub: 'SIM-USDC', num: true}, {label: '最良売気配', sub: 'SIM-JPYC', num: true}, {label: '最良売気配', sub: 'SIM-JPY（円）', num: true}, '直近約定', '状態', ''],
         assets.map(a => h('tr', {'data-asset': a.asset_id},
           h('td', null, h('a', {href: '#/asset/' + a.asset_id}, a.title), h('span', {class: 'explain'}, a.asset_id + ' · ', badge('合成資産', 'syn'))),
           h('td', null, CAT_JA[a.category]), h('td', null, a.methodology_key, h('span', {class: 'explain'}, String(a.vintage) + '年')), h('td', null, a.country + ' ' + a.region),
-          h('td', {class: 'num'}, priceCell(a.books['SIM-USDC'], state.display)), h('td', {class: 'num'}, priceCell(a.books['SIM-JPYC'], state.display)),
+          h('td', {class: 'num'}, priceCell(a.books['SIM-USDC'], state.display)), h('td', {class: 'num'}, priceCell(a.books['SIM-JPYC'], state.display)), h('td', {class: 'num'}, priceCell(a.books['SIM-JPY'], state.display)),
           h('td', {class: 'nowrap'}, a.last_trade ? num(a.last_trade.price) + ' ' + a.last_trade.currency : '約定なし'),
           h('td', null, statusBadge(a.market_status), a.tradability.tradable ? null : h('span', {class: 'explain', 'data-testid': 'suspension-reason'}, reasonsJa(a.tradability.reasons))),
           h('td', null, h('a', {class: 'btn-link', href: '#/trade/' + a.asset_id, 'aria-label': a.title + ' を取引'}, '取引'))
@@ -156,7 +157,7 @@ async function renderTrade(view, assetId) {
   const currency = sessionStorage.getItem('trade-cur') || 'SIM-USDC';
   const [{asset}, book, {trades}] = await Promise.all([api('GET', '/api/v1/market/assets/' + assetId), api('GET', '/api/v1/market/orderbook/' + assetId + '?currency=' + currency), api('GET', '/api/v1/market/trades?asset_id=' + assetId)]);
   const picker = h('select', {id: 'trade-asset', onchange: e => { location.hash = '#/trade/' + e.target.value; }}, assets.map(a => h('option', {value: a.asset_id, selected: a.asset_id === assetId}, a.asset_id + ' ' + a.title)));
-  const curSel = h('select', {id: 'trade-currency', onchange: e => { sessionStorage.setItem('trade-cur', e.target.value); render(); }}, ['SIM-USDC', 'SIM-JPYC'].map(c => h('option', {value: c, selected: c === currency}, c)));
+  const curSel = h('select', {id: 'trade-currency', onchange: e => { sessionStorage.setItem('trade-cur', e.target.value); render(); }}, ['SIM-USDC', 'SIM-JPYC', 'SIM-JPY'].map(c => h('option', {value: c, selected: c === currency}, c === 'SIM-JPY' ? 'SIM-JPY（模擬の円）' : c)));
   let side = 'BUY';
   const price = h('input', {id: 'order-price', inputmode: 'decimal', placeholder: '例 14.20', value: book.asks[0] && side === 'BUY' ? book.asks[0].price : ''});
   const qty = h('input', {id: 'order-qty', inputmode: 'decimal', placeholder: asset.divisible ? '例 10' : '全数量 ' + asset.quantity_total, value: asset.divisible ? '' : asset.quantity_total});
@@ -339,8 +340,8 @@ async function renderEvidence(view, hash) {
 async function renderRisk(view) {
   put(view, h('h1', null, PAGE_JA.risk), h('p', {class: 'lead'}, '取引を止めた資産、影響を受けた証憑、再確認の依頼、保留中の決済、監査の記録と管理者の判断を確認します。'));
   if (!(has('RISK_OFFICER') || has('MARKET_ADMIN'))) { put(view, needLogin('リスク管理と監査（リスク管理者か市場管理者）')); return; }
-  const [{alerts}, {reverifications}, audit, inv, catalog, {assets}, {settlements: held}] = await Promise.all([api('GET', '/api/v1/risk/alerts'), api('GET', '/api/v1/risk/reverifications'), api('GET', '/api/v1/audit/events?limit=40'), api('GET', '/api/v1/admin/invariants'),
-    api('GET', '/api/v1/evidence/catalog'), api('GET', '/api/v1/market/assets'), api('GET', '/api/v1/risk/held-settlements')]);
+  const [{alerts}, {reverifications}, audit, inv, catalog, {assets}, {settlements: held}, {assets: frozenDist}] = await Promise.all([api('GET', '/api/v1/risk/alerts'), api('GET', '/api/v1/risk/reverifications'), api('GET', '/api/v1/audit/events?limit=40'), api('GET', '/api/v1/admin/invariants'),
+    api('GET', '/api/v1/evidence/catalog'), api('GET', '/api/v1/market/assets'), api('GET', '/api/v1/risk/held-settlements'), api('GET', '/api/v1/risk/frozen-allocations')]);
   if (has('MARKET_ADMIN')) {
     const reason = h('input', {id: 'halt-reason', value: 'サンドボックスでの緊急停止訓練', maxlength: 200});
     put(view, h('div', {class: 'card'}, h('h2', null, 'NaFT Core の変更イベントを市場へ送る'),
@@ -375,14 +376,210 @@ async function renderRisk(view) {
     h('div', {class: 'card'}, h('h2', null, '再確認の依頼'), table(['依頼', '資産', '変更イベント', '状態', '判断'], reverifications.map(decisionRow), {testid: 'reverifications', empty: '再確認の依頼はありません', stack: true})),
     h('div', {class: 'card'}, h('h2', null, '保留中の決済'), h('p', {class: 'small muted'}, '受け渡しを止めている模擬決済です。資産が再開されて条件が戻っていれば「保留を解除して決済」を、取引を成立させない場合は「取引を取り消して返却」（代金と資産を双方へ返す）を選びます。約定の記録は変更しません。'),
       table(['決済', '資産', {label: '買い手支払', num: true}, '保留理由', '判断'], held.map(heldRow), {testid: 'held-settlements', empty: '保留中の決済はありません', stack: true})),
+    h('div', {class: 'card'}, h('h2', null, '凍結中の分配（生産者への模擬の分配）'),
+      h('p', {class: 'small muted'}, '取引を止めた資産について、まだ支払っていない生産者への分配を止めています。資産が再開されると自動で元に戻ります。上場廃止の場合は、組合が調整を記録するまで凍結したままです。支払済みの記録は変更しません。'),
+      table(['資産', '止めた理由', {label: '凍結中の金額', num: true}, '対象の生産者', '再開の条件', '次の手順'], frozenDist.map(f => h('tr', {'data-frozen-asset': f.asset_id},
+        h('td', null, h('a', {href: '#/asset/' + f.asset_id}, f.asset_id), h('span', {class: 'explain'}, f.asset_title + ' ・ ' + ja(f.asset_market_status))),
+        h('td', null, f.suspension ? f.suspension.reasons.map(r => EVENT_JA[r.event_type] || r.event_type).join('、') : '—', f.suspension ? h('span', {class: 'explain'}, f.suspension.reasons.map(r => r.event_id).join(', ')) : null),
+        h('td', {class: 'num nowrap'}, Object.values(f.unpaid_frozen).map(moneyText).join(' ／ '), h('span', {class: 'explain'}, '配分 ' + f.frozen_allocations + '件 ・ 保留中の振込 ' + f.held_payouts.length + '件')),
+        h('td', {class: 'mono small'}, f.affected_producers.map((r, i) => h('span', {class: 'nowrap'}, r + (i < f.affected_producers.length - 1 ? ', ' : '')))),
+        h('td', {class: 'small'}, f.resume_conditions.length ? f.resume_conditions.map(c => c.request_id + '：' + (c.unmet.length ? '未充足 ' + c.unmet.join(', ') : '条件はすべて満たしています（判断待ち）')).join(' ／ ') : '再確認の依頼なし'),
+        h('td', {class: 'small'}, f.next_step === 'COOP_ADJUSTMENT_REQUIRED' ? '組合が上場廃止の調整を記録' : '再確認で資産が再開されると自動で解除', f.adjustments.length ? h('span', {class: 'explain'}, '調整 ' + f.adjustments.join(', ')) : null))),
+        {testid: 'frozen-allocations', empty: '凍結中の分配はありません', stack: true})),
     h('div', {class: 'card'}, h('h2', null, 'アラート・リスク通知'), table(['ID', '種類', '重要度', '内容', '日時'], alerts.slice(0, 50).map(a => { const [kindJa, msgJa] = ALERT_JA[a.kind] || [a.kind, null]; return h('tr', null, h('td', {class: 'mono id'}, a.alert_id), h('td', null, kindJa, h('span', {class: 'explain'}, a.kind)), h('td', null, badge(LEVEL_JA[a.severity] || a.severity, a.severity === 'HIGH' ? 'danger' : a.severity === 'MEDIUM' ? 'warn' : 'info')),
       h('td', {class: 'small'}, (msgJa || a.message || '') + (a.trade_id ? '（約定 ' + a.trade_id + ' は変更されません）' : '') + (a.affected_assets ? ' 対象：' + (a.affected_assets.join(', ') || 'なし') : ''), msgJa && a.message ? h('span', {class: 'explain'}, '原文：' + a.message) : null), h('td', null, fmtTime(a.created_at))); }), {testid: 'alerts', empty: 'アラートはありません', stack: true})),
     h('div', {class: 'card'}, h('h2', null, '監査の記録'), h('p', {class: 'small'}, 'ハッシュ連鎖の検証：', audit.verification.status === 'VALID' ? badge('VALID（' + audit.verification.entries + '件）', 'ok') : badge('BROKEN', 'danger')),
       table(['#', '日時', '実行者', '操作', '対象'], audit.events.map(e => h('tr', null, h('td', null, String(e.seq)), h('td', {class: 'nowrap'}, fmtTime(e.at)), h('td', {class: 'mono id'}, e.actor), h('td', null, e.action), h('td', {class: 'mono'}, e.subject || '—'))), {testid: 'audit', stack: true})));
 }
 
+// ------------------------------------------------------------------ P82: producer statements and cooperative distribution
+const dj = v => DIST_STATUS_JA[v] || v;
+const distBadge = st => badge(dj(st), ['RELEASED', 'PAID', 'ACTIVE', 'RELEASABLE'].includes(st) ? 'ok' : ['FROZEN', 'HELD', 'FAILED_RETRYABLE', 'ADJUSTED', 'ADJUSTED_DELISTED', 'RETURNED'].includes(st) ? 'danger' : ['ACCRUED', 'SCHEDULED', 'SENT_AWAITING_ARRIVAL', 'DRAFT'].includes(st) ? 'warn' : 'info');
+/** Yen first: SIM-JPY is yen in the internal ledger; SIM-JPYC is shown at the 1:1 research assumption; SIM-USDC is an estimate. */
+const moneyText = v => v.currency === 'SIM-USDC' ? (v.yen ? '約 ' + num(v.yen) + ' 円' : num(v.amount) + ' SIM-USDC') : num(v.yen) + ' 円';
+const money = v => h('span', {class: 'nowrap'}, moneyText(v), v.currency === 'SIM-JPY' ? null : h('span', {class: 'explain nowrap'}, v.currency === 'SIM-JPYC' ? num(v.amount) + ' SIM-JPYC（1 SIM-JPYC = 1円と仮定）' : num(v.amount) + ' SIM-USDC（仮定の為替による推計）'));
+const pct = bps => (bps / 100).toFixed(2).replace(/\.?0+$/, '') + '%';
+const SIM_NOTICE = 'すべて研究用の模擬の記録です。実際のお金は動かず、銀行やブロックチェーンにはつながっていません。生産者と資産はすべて合成で、環境価値は未認証（NOT_CERTIFIED）です。';
+const monthJst = iso => iso ? new Date(Date.parse(iso) + 9 * 3600000).toISOString().slice(0, 7) : '';
+/** Exact sum of decimal strings (BigInt; no floating point). */
+const addDec = list => {
+  const scale = Math.max(0, ...list.map(x => (String(x).split('.')[1] || '').length));
+  let total = 0n;
+  for (const x of list) { const [i, f = ''] = String(x).split('.'); total += BigInt(i + f.padEnd(scale, '0')); }
+  const t = total.toString().padStart(scale + 1, '0');
+  return scale ? (t.slice(0, -scale) + '.' + t.slice(-scale)).replace(/\.?0+$/, '') : t;
+};
+/** A line that already sits in a payout instruction shows the payout's state. */
+const lineStatus = l => l.payout && l.status === 'RELEASABLE' ? l.payout.status : l.status;
+
+async function renderProducer(view) {
+  put(view, h('h1', null, PAGE_JA.producer), h('p', {class: 'lead'}, '組合を通じて売れた環境価値の代金のうち、あなたへの分配と振込の予定を確認できます。'),
+    h('div', {class: 'notice'}, SIM_NOTICE + 'この明細は請求書や税務の書類ではありません。'));
+  if (!has('PRODUCER')) { put(view, needLogin('収益明細（生産者の利用者）')); return; }
+  const {statements} = await api('GET', '/api/v1/distribution/statements/me');
+  if (!statements.length) { put(view, h('div', {class: 'empty'}, 'この利用者に紐付いた生産者の登録はまだありません。組合の分配担当に登録を依頼してください。')); return; }
+  const thisMonth = monthJst(new Date().toISOString());
+  for (const st of statements) {
+    const lines = st.lines.slice().reverse(), frozen = lines.filter(l => l.status === 'FROZEN');
+    const kpi = (label, key, testid) => h('div', {class: 'card tight kpi', 'data-testid': testid}, h('span', {class: 'muted small'}, label),
+      h('b', null, Object.values(st.totals).map(t => moneyText(t[key])).join(' ／ ') || '0 円'));
+    const monthLines = lines.filter(l => monthJst(l.created_at) === thisMonth && l.status !== 'ADJUSTED');
+    const monthByCur = {};
+    for (const l of monthLines) (monthByCur[l.currency] = monthByCur[l.currency] || []).push(l.yen);
+    const monthText = Object.entries(monthByCur).map(([c, ys]) => (c === 'SIM-USDC' ? '約 ' : '') + num(addDec(ys)) + ' 円').join(' ／ ') || '0 円';
+    put(view, h('section', {class: 'card', 'data-statement': st.producer.producer_ref},
+      h('h2', null, st.producer.display_name), h('p', {class: 'small muted'}, '所属：' + (st.producer.coop_display_name || st.producer.coop_tenant) + ' ・ 生産者の参照番号 ', h('span', {class: 'mono'}, st.producer.producer_ref),
+        ' ・ 明細のハッシュ ', h('span', {class: 'mono', title: st.statement_hash}, short(st.statement_hash))),
+      h('div', {class: 'grid three'},
+        h('div', {class: 'card tight kpi', 'data-testid': 'kpi-month'}, h('span', {class: 'muted small'}, '今月（日本時間）の分配'), h('b', null, monthText), h('span', {class: 'explain'}, monthLines.length + '件（調整で戻した分を除く）')),
+        kpi('計上済み（確定前）', 'planned', 'kpi-planned'), kpi('確定（振込の指図待ち）', 'releasable', 'kpi-releasable'), kpi('振込予定', 'scheduled', 'kpi-scheduled'),
+        kpi('支払済み（模擬）', 'paid', 'kpi-paid'), kpi('保留中', 'frozen', 'kpi-frozen')),
+      frozen.length ? h('div', {class: 'notice danger', 'data-testid': 'producer-hold'}, h('b', null, '保留中の分配があります。'),
+        ' 分配を止めていますが、取り消してはいません。再確認が終わり資産が再開されると、自動で元の状態に戻ります。',
+        h('ul', null, frozen.map(l => h('li', null, l.asset_title + '：' + (l.hold && l.hold.reasons.length ? l.hold.reasons.map(r => EVENT_JA[r.event_type] || r.event_type).join('、') : '資産の取引停止') + ' ・ 再確認：' +
+          (l.hold && l.hold.reverification.length ? l.hold.reverification.map(r => r.unmet.length ? '未充足の条件 ' + r.unmet.length + '件（' + r.unmet.join(', ') + '）' : '条件は満たしています（判断待ち）').join('、') : (l.asset_market_status === 'DELISTED' ? '上場廃止（組合が調整を記録します）' : '判断待ち')))))) : null,
+      h('h3', null, '分配の内訳'),
+      table(['日付', '資産', '内容', {label: '金額', num: true}, '状態', '振込', '計算の根拠'], lines.map(l => h('tr', {'data-line': l.allocation_id},
+        h('td', {class: 'nowrap'}, fmtTime(l.created_at)), h('td', null, l.asset_title, h('span', {class: 'explain'}, l.asset_id + ' ・ 約定 ' + l.trade_id)),
+        h('td', null, ALLOCATION_KIND_JA[l.kind] || l.kind), h('td', {class: 'num'}, money(l)), h('td', null, distBadge(lineStatus(l))),
+        h('td', {class: 'small'}, l.payout ? [dj(l.payout.status), h('span', {class: 'explain'}, l.payout.rail_label_ja + ' ・ 予定日 ' + l.payout.value_date)] : l.status === 'RELEASED' ? '支払済み' : '—'),
+        h('td', null, h('details', null, h('summary', null, '根拠を見る'), h('dl', {class: 'kv small'},
+          h('dt', null, '売却額'), h('dd', null, num(l.basis.gross) + ' ' + l.currency), h('dt', null, '市場の手数料'), h('dd', null, num(l.basis.market_fee)),
+          h('dt', null, '組合の受取額'), h('dd', null, num(l.basis.seller_receipt)), h('dt', null, 'MRV の費用'), h('dd', null, num(l.basis.mrv_cost)),
+          h('dt', null, '組合の手数料'), h('dd', null, num(l.basis.coop_fee)), h('dt', null, '保留分'), h('dd', null, num(l.basis.holdback)),
+          h('dt', null, '端数（組合）'), h('dd', null, num(l.basis.rounding_residual)), h('dt', null, '生産者への分配の総額'), h('dd', null, num(l.basis.producer_pool)),
+          h('dt', null, 'あなたの割合'), h('dd', null, pct(l.basis.my_bps) + '（' + l.basis.my_bps + ' bps）'),
+          h('dt', null, '端数の配り方'), h('dd', null, '最大剰余法（同じ大きさの端数は参照番号の順）'),
+          h('dt', null, 'ポリシー'), h('dd', {class: 'mono'}, l.policy_id + ' 版' + l.policy_version + ' ・ ' + short(l.policy_hash)),
+          h('dt', null, '根拠の証憑'), h('dd', {class: 'mono'}, short(l.evidence_package_hash)))))
+      )), {testid: 'statement-lines', empty: '分配はまだありません', stack: true}),
+      st.recovery_claims.length ? h('div', null, h('h3', null, '回収の請求の記録（模擬）'), h('p', {class: 'small muted'}, '上場廃止や訂正で、支払済みの額が本来より多かったことの記録です。このサンドボックスは回収も相殺もしません。'),
+        table(['記録', {label: '金額', num: true}, '状態'], st.recovery_claims.map(c => h('tr', null, h('td', {class: 'mono'}, c.clawback_id), h('td', {class: 'num'}, money(c)), h('td', null, dj(c.status)))))) : null,
+      h('p', {class: 'explain'}, '分配の割合は、組合が宣言し、別の担当者が承認したポリシーで決まります。研究上の削減量の推計から金額を計算することはありません。')));
+  }
+}
+
+async function renderCoop(view) {
+  put(view, h('h1', null, PAGE_JA.coop), h('p', {class: 'lead'}, '生産者の登録、分配ポリシーの作成と承認、分配の結果、模擬の振込、調整の履歴を管理します。'), h('div', {class: 'notice'}, SIM_NOTICE));
+  if (!has('COOP_ADMIN')) { put(view, needLogin('分配の管理（組合の分配担当か承認者の利用者）')); return; }
+  const [{producers, coop}, {policies}, {runs}, {payouts}, adj, {assets}, cal, {rails}, portfolio] = await Promise.all([api('GET', '/api/v1/distribution/producers'), api('GET', '/api/v1/distribution/policies'),
+    api('GET', '/api/v1/distribution/runs'), api('GET', '/api/v1/distribution/payouts'), api('GET', '/api/v1/distribution/adjustments'), api('GET', '/api/v1/market/assets'),
+    api('GET', '/api/v1/settlement/calendar?days=14'), api('GET', '/api/v1/settlement/rails'), api('GET', '/api/v1/portfolio')]);
+  const details = await Promise.all(runs.slice(0, 20).map(r => api('GET', '/api/v1/distribution/runs/' + r.run_id).then(x => x.run)));
+  const mine = assets.filter(a => coop && a.seller_display_name === coop.display_name && a.market_status !== 'DELISTED');
+  const nameOf = ref => (producers.find(p => p.producer_ref === ref) || {}).display_name || ref;
+  // 1. producers
+  const pName = h('input', {id: 'prd-name', value: '合成 生産者 ' + 'ABCDEFGHIJ'[producers.length % 10], maxlength: 60});
+  const pLogin = h('select', {id: 'prd-login'}, h('option', {value: ''}, 'ログインを紐付けない'), ['T-PRD-A', 'T-PRD-B', 'T-PRD-C'].map(t => h('option', {value: t, selected: t === 'T-PRD-' + 'ABC'[producers.length]}, t + '（生産者 ' + t.slice(-1) + ' の利用者）')));
+  const pField = h('select', {id: 'prd-field'}, h('option', {value: ''}, '圃場の参照なし'), [...new Set(mine.map(a => a.permanent_field_ref).filter(Boolean))].map(f => h('option', {value: f}, f)));
+  put(view, h('div', {class: 'card'}, h('h2', null, '1. 生産者の登録'),
+    h('p', {class: 'small muted'}, '実名、住所、口座番号、圃場の座標は登録できません。表示名は「合成」で始めてください。圃場の参照は、資産の証憑に同じ参照があるかどうかの確認（所属の確認）だけに使い、分配の割合には使いません。'),
+    h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '表示名（合成）', pName), h('label', {class: 'field'}, 'ログインの紐付け', pLogin), h('label', {class: 'field'}, '圃場の参照（任意）', pField),
+      h('button', {id: 'btn-register-producer', onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/producers', {display_name: pName.value.trim(), ...(pLogin.value ? {account_tenant: pLogin.value} : {}), ...(pField.value ? {field_refs: [pField.value]} : {})}),
+        r => r.result.producer.producer_ref + '（' + r.result.producer.display_name + '）を登録しました')}, '生産者を登録')),
+    table(['参照番号', '表示名', 'ログイン', '圃場の参照'], producers.map(p => h('tr', {'data-producer': p.producer_ref}, h('td', {class: 'mono'}, p.producer_ref), h('td', null, p.display_name), h('td', null, p.linked_login ? '紐付けあり' : 'なし'), h('td', {class: 'mono small'}, p.field_refs.join(', ') || '—'))),
+      {testid: 'producers', empty: '生産者はまだ登録されていません', stack: true})));
+  // 2. policy
+  const active = policies.filter(p => p.status === 'ACTIVE');
+  const assetBoxes = mine.map(a => h('label', {class: 'check'}, h('input', {type: 'checkbox', 'data-policy-asset': a.asset_id, checked: ['AST-000001', 'AST-000003'].includes(a.asset_id)}), ' ' + a.asset_id + ' ' + a.title));
+  const n = producers.length, defaults = n === 3 ? [5000, 3000, 2000] : producers.map((p, i) => Math.floor(10000 / n) + (i < 10000 % n ? 1 : 0));
+  const shareInputs = producers.map((p, i) => h('input', {'data-share': p.producer_ref, inputmode: 'numeric', value: String(defaults[i] || 0), 'aria-label': p.display_name + ' の割合（bps）', class: 'short'}));
+  const sumOut = h('output', {id: 'share-sum'});
+  const updateSum = () => { const sum = shareInputs.reduce((a, x) => a + (Number.parseInt(x.value, 10) || 0), 0); sumOut.textContent = '合計 ' + sum.toLocaleString('ja-JP') + ' bps（' + pct(sum) + '）' + (sum === 10000 ? '' : ' ・ 10,000 bps にしてください'); sumOut.className = sum === 10000 ? 'ok-text' : 'danger-text'; };
+  shareInputs.forEach(x => x.addEventListener('input', updateSum)); updateSum();
+  const dIn = (id, v) => h('input', {id, value: v, inputmode: 'numeric', class: 'short'});
+  const f = {mrv: dIn('pol-mrv', '300'), coop: dIn('pol-coop', '200'), hold: dIn('pol-holdback', '500'), days: dIn('pol-days', '0'),
+    rule: h('select', {id: 'pol-rule'}, ['T0', 'T1'].map(r => h('option', {value: r}, VALUE_RULE_JA[r]))),
+    railJpyc: h('select', {id: 'pol-rail-jpyc'}, ['SIM-ZENGIN-TRANSFER', 'SIM-JPYC'].map(r => h('option', {value: r}, rails.find(x => x.rail_id === r).label_ja))),
+    railJpy: h('select', {id: 'pol-rail-jpy'}, ['SIM-ZENGIN-TRANSFER', 'SIM-JPY-LEDGER'].map(r => h('option', {value: r}, rails.find(x => x.rail_id === r).label_ja))),
+    supersede: h('select', {id: 'pol-supersede'}, h('option', {value: ''}, '新しいポリシー'), active.map(p => h('option', {value: p.policy_id}, p.policy_id + ' 版' + p.version + ' の次の版'))), note: h('input', {id: 'pol-note', maxlength: 500, value: ''})};
+  put(view, h('div', {class: 'card'}, h('h2', null, '2. 分配ポリシーの作成'),
+    h('div', {class: 'notice'}, '控除の割合、保留の日数、振込日の決め方、決済手段の初期値は研究用の仮定値です。業界の標準や実際の金融機関の条件ではありません。割合は組合が宣言する値で、研究上の推計からは計算しません。'),
+    n ? h('div', null,
+      h('fieldset', null, h('legend', null, '対象の資産（この組合が登録した資産）'), assetBoxes.length ? assetBoxes : h('span', {class: 'muted'}, '対象にできる資産がありません')),
+      h('fieldset', null, h('legend', null, '組合の受取額からの控除（bps。100 bps = 1%）'), h('div', {class: 'toolbar'}, h('label', {class: 'field'}, 'MRV の費用', f.mrv), h('label', {class: 'field'}, '組合の手数料', f.coop), h('label', {class: 'field'}, '保留分', f.hold))),
+      h('fieldset', null, h('legend', null, '生産者ごとの割合（bps。合計 10,000）'), h('div', {class: 'toolbar'}, producers.map((p, i) => h('label', {class: 'field'}, p.display_name + '（' + p.producer_ref + '）', shareInputs[i]))), sumOut),
+      h('fieldset', null, h('legend', null, '振込'), h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '確定までの保留の日数', f.days), h('label', {class: 'field'}, '振込日の決め方（銀行振込）', f.rule),
+        h('label', {class: 'field'}, 'SIM-JPYC で売れた代金', f.railJpyc), h('label', {class: 'field'}, 'SIM-JPY で売れた代金', f.railJpy)),
+        h('p', {class: 'explain'}, '模擬の銀行振込は、締め時刻を日本時間 ' + rails.find(x => x.rail_id === 'SIM-ZENGIN-TRANSFER').cutoff_jst + ' と仮定し、合成の営業日カレンダーで振込日を決めます。SIM-USDC で売れた代金は SIM-USDC のまま扱います（比較用）。')),
+      h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '版', f.supersede), h('label', {class: 'field'}, 'メモ（任意）', f.note)),
+      h('button', {id: 'btn-create-policy', onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/policies', {
+        asset_ids: [...view.querySelectorAll('[data-policy-asset]')].filter(x => x.checked).map(x => x.dataset.policyAsset),
+        deductions: {mrv_cost_bps: Number.parseInt(f.mrv.value, 10), coop_fee_bps: Number.parseInt(f.coop.value, 10), holdback_bps: Number.parseInt(f.hold.value, 10)},
+        shares: shareInputs.map(x => ({producer_ref: x.dataset.share, bps: Number.parseInt(x.value, 10) || 0})).filter(x => x.bps !== 0),
+        hold_period_days: Number.parseInt(f.days.value, 10), value_date_rule: f.rule.value, payout_rails: {'SIM-JPYC': f.railJpyc.value, 'SIM-JPY': f.railJpy.value},
+        ...(f.supersede.value ? {supersedes_policy_id: f.supersede.value} : {}), ...(f.note.value.trim() ? {note: f.note.value.trim()} : {})}),
+        r => r.result.policy.policy_id + '（版' + r.result.policy.version + '）を下書きとして作成しました。別の承認者が承認すると有効になります')}, '下書きとして作成')) : h('div', {class: 'empty'}, '先に生産者を登録してください')));
+  // 3. policies and approval
+  const approveRow = p => {
+    const reason = h('input', {placeholder: '承認の理由（10文字以上）', maxlength: 1000, 'data-approve-reason': p.policy_id, 'aria-label': p.policy_id + ' の承認の理由'});
+    const self = state.user && state.user.user_id === p.created_by;
+    return h('div', null, reason, h('button', {class: 'small', 'data-approve': p.policy_id, disabled: self, title: self ? '作成した人は承認できません' : null,
+      onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/policies/' + p.policy_id + '/approve', {reason: reason.value}), r => r.result.policy.policy_id + ' を承認しました（有効）')}, '承認する'),
+      self ? h('span', {class: 'explain'}, 'あなたが作成したため承認できません。承認者の利用者に切り替えてください') : null);
+  };
+  put(view, h('div', {class: 'card'}, h('h2', null, '3. ポリシーと版、承認'),
+    h('p', {class: 'small muted'}, '作成した人と承認する人は別の人である必要があります。承認済みの版は変更できません。訂正するときは新しい版を作り、承認します。'),
+    table(['ポリシー', '状態', '対象', '割合', '控除', '振込', '作成と承認', ''], policies.map(p => h('tr', {'data-policy': p.policy_id},
+      h('td', {class: 'mono'}, p.policy_id + ' 版' + p.version, h('span', {class: 'explain', title: p.policy_hash}, 'ハッシュ ' + short(p.policy_hash))),
+      h('td', null, distBadge(p.status)), h('td', {class: 'small'}, p.asset_ids.join(', ')),
+      h('td', {class: 'small'}, p.shares.map(x => nameOf(x.producer_ref) + ' ' + pct(x.bps)).join('、'), (n => h('span', {class: 'explain'}, n ? '圃場の参照が証憑と一致：' + n + '人（割合には使いません）' : '割合は組合の宣言のみ'))(p.membership.filter(m => m.basis === 'FIELD_REF_IN_ASSET_EVIDENCE').length)),
+      h('td', {class: 'small'}, 'MRV ' + pct(p.deductions.mrv_cost_bps) + ' ・ 組合 ' + pct(p.deductions.coop_fee_bps) + ' ・ 保留 ' + pct(p.deductions.holdback_bps)),
+      h('td', {class: 'small'}, VALUE_RULE_JA[p.value_date_rule] + ' ・ 保留 ' + p.hold_period_days + '日'),
+      h('td', {class: 'small'}, '作成 ' + p.created_by, h('br'), p.approved_by ? '承認 ' + p.approved_by : '未承認'),
+      h('td', null, p.status === 'DRAFT' ? approveRow(p) : ''))), {testid: 'policies', empty: 'ポリシーはまだありません', stack: true})));
+  // 4. runs
+  const distributed = new Set(runs.map(r => r.settlement_id)), covered = new Set(active.flatMap(p => p.asset_ids));
+  const pendingTrades = portfolio.trades.filter(t => t.my_side === 'SELL' && t.settlement_status === 'SETTLED' && !distributed.has(t.settlement_id) && covered.has(t.asset_id));
+  put(view, h('div', {class: 'card'}, h('h2', null, '4. 分配の結果'),
+    h('p', {class: 'small muted'}, '組合が売り手の約定が決済されると、同じ処理の中で分配を計算します。計算式：売却額 ＝ 市場の手数料 ＋ 組合の受取額、組合の受取額 ＝ MRV の費用 ＋ 組合の手数料 ＋ 保留分 ＋ 端数 ＋ 生産者への分配の合計（最小単位まで一致）。'),
+    pendingTrades.length ? h('div', {class: 'notice warn'}, 'ポリシーの承認前に決済された売却があります。', pendingTrades.map(t => h('button', {class: 'small', 'data-distribute': t.settlement_id,
+      onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/settlements/' + t.settlement_id + '/distribute', {}), r => r.result.run.run_id + ' を作成しました（' + dj(r.result.run.status) + '）')}, t.settlement_id + ' を分配する'))) : null,
+    table(['分配', '資産', {label: '組合の受取額', num: true}, '控除と保留', '生産者ごとの金額', '状態', ''], details.map(r => h('tr', {'data-run': r.run_id},
+      h('td', {class: 'mono'}, r.run_id, h('span', {class: 'explain'}, '約定 ' + r.trade_id + ' ・ ' + r.currency)),
+      h('td', null, r.asset_id, h('span', {class: 'explain'}, ja(r.asset_market_status))),
+      h('td', {class: 'num'}, num(r.amounts.seller_receipt), h('span', {class: 'explain'}, '売却額 ' + num(r.amounts.gross) + ' ・ 手数料 ' + num(r.amounts.market_fee))),
+      h('td', {class: 'small'}, 'MRV ' + num(r.amounts.mrv_cost) + ' ・ 組合 ' + num(r.amounts.coop_fee) + ' ・ 保留 ' + num(r.amounts.holdback_remaining) + (r.amounts.rounding_residual !== '0' ? ' ・ 端数 ' + num(r.amounts.rounding_residual) : '')),
+      h('td', {class: 'small'}, h('ul', {class: 'plain'}, r.allocations.map(a => h('li', null, nameOf(a.producer_ref) + '：' + moneyText(a) + ' ', distBadge(a.status), a.kind !== 'PRIMARY' ? h('span', {class: 'explain'}, ALLOCATION_KIND_JA[a.kind]) : null)))),
+      h('td', null, distBadge(r.status), h('span', {class: 'explain'}, '保留分：' + (HOLDBACK_STATE_JA[r.holdback_state] || r.holdback_state))),
+      h('td', null, r.status === 'ACTIVE' && r.holdback_state === 'HELD' && r.amounts.holdback_remaining !== '0' ? h('button', {class: 'small secondary', 'data-release-holdback': r.run_id,
+        onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/runs/' + r.run_id + '/release-holdback', {reason: '保留期間を終えたため、ポリシーの割合で払い出す'}), x => '保留分 ' + num(x.result.released) + ' を生産者に払い出しました')}, '保留分を払い出す') : ''))),
+      {testid: 'runs', empty: '分配はまだありません', stack: true})));
+  // 5. payouts
+  put(view, h('div', {class: 'card'}, h('h2', null, '5. 模擬の振込'),
+    h('p', {class: 'small muted'}, '確定した分配から振込の指図を作り、振込日が来たら実行します。銀行振込の模擬では「送金済み・着金待ち」になり、着金の確認を記録すると支払済みになります。送金後の取り消しは組戻し（模擬）として記録します。'),
+    h('div', {class: 'row-actions'}, h('button', {id: 'btn-prepare-payouts', onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/payouts/prepare', {}), r => '振込の指図を ' + r.result.created.length + '件作りました')}, '振込の指図を作る'),
+      h('button', {id: 'btn-execute-payouts', class: 'secondary', onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/payouts/execute-due', {}),
+        r => '振込日の来た ' + r.result.results.length + '件を処理しました' + (r.result.results.some(x => x.error_class) ? '（失敗 ' + r.result.results.filter(x => x.error_class).map(x => RAIL_ERROR_JA[x.error_class] || x.error_class).join('、') + '）' : ''))}, '振込日の来た振込を実行')),
+    table(['振込', '生産者', {label: '金額', num: true}, '決済手段と振込日', '状態', ''], payouts.map(p => h('tr', {'data-payout': p.payout_id},
+      h('td', {class: 'mono'}, p.payout_id, h('span', {class: 'explain'}, p.asset_id)), h('td', null, nameOf(p.producer_ref)), h('td', {class: 'num'}, money(p)),
+      h('td', {class: 'small'}, p.rail_label_ja, h('span', {class: 'explain'}, '振込日 ' + p.value_date + ' ・ ' + VALUE_RULE_JA[p.value_rule] + (p.cutoff_jst ? ' ・ 締め ' + p.cutoff_jst : ''))),
+      h('td', null, distBadge(p.status), p.hold_reason ? h('span', {class: 'explain'}, reasonJa(p.hold_reason)) : null, p.in_flight_at_freeze ? h('span', {class: 'explain'}, '送金後に資産が止まりました') : null),
+      h('td', null, p.status === 'SENT_AWAITING_ARRIVAL' ? h('div', {class: 'row-actions'}, h('button', {class: 'small', 'data-confirm': p.payout_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/payouts/' + p.payout_id + '/confirm-arrival', {}), p.payout_id + '：着金を記録しました（模擬）')}, '着金を確認'),
+          h('button', {class: 'small danger', 'data-recall': p.payout_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/payouts/' + p.payout_id + '/return', {reason: '組戻しの依頼（模擬）を記録する'}), p.payout_id + '：組戻しを記録しました（模擬）')}, '組戻し'))
+        : ['SCHEDULED', 'HELD', 'FAILED_RETRYABLE'].includes(p.status) ? h('button', {class: 'small secondary', 'data-cancel-payout': p.payout_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/payouts/' + p.payout_id + '/return', {reason: '送金前に振込の指図を取り消す'}), p.payout_id + '：取り消しました')}, '取消') : ''))),
+      {testid: 'payouts', empty: '振込の指図はまだありません', stack: true})));
+  // 6. adjustments
+  const delistRuns = details.filter(r => r.asset_market_status === 'DELISTED' && r.status !== 'ADJUSTED_DELISTED');
+  const corrRuns = details.filter(r => r.status === 'ACTIVE').map(r => ({r, next: active.find(p => p.lineage_id === (policies.find(x => x.policy_id === r.effective_policy_id) || {}).lineage_id && p.policy_id !== r.effective_policy_id)})).filter(x => x.next);
+  const adjReason = h('input', {id: 'adj-reason', maxlength: 2000, placeholder: '調整の理由（20文字以上）', value: ''});
+  put(view, h('div', {class: 'card'}, h('h2', null, '6. 調整の履歴'),
+    h('p', {class: 'small muted'}, '過去の分配や支払済みの記録は書き換えません。上場廃止とポリシーの訂正は、元の記録を参照する新しい調整として記録します。支払済みの額を超える分は、回収の請求の記録（模擬）だけを残します。'),
+    delistRuns.length || corrRuns.length ? h('div', null, h('label', {class: 'field'}, '調整の理由', adjReason),
+      h('div', {class: 'row-actions'}, delistRuns.map(r => h('button', {class: 'small danger', 'data-adjust-delist': r.run_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/adjustments', {run_id: r.run_id, kind: 'DELIST_REVERSAL', reason: adjReason.value}), x => x.result.adjustment.adjustment_id + ' を記録しました')}, r.run_id + '：上場廃止の調整を記録')),
+        corrRuns.map(({r, next}) => h('button', {class: 'small', 'data-adjust-correct': r.run_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/adjustments', {run_id: r.run_id, kind: 'POLICY_CORRECTION', policy_id: next.policy_id, reason: adjReason.value}), x => x.result.adjustment.adjustment_id + ' を記録しました')}, r.run_id + '：' + next.policy_id + ' 版' + next.version + ' で訂正')))) : null,
+    table(['調整', '内容', '分配', {label: '戻した額', num: true}, '元の記録', '新しい記録', '判断者と理由'], adj.adjustments.map(a => h('tr', {'data-adjustment': a.adjustment_id},
+      h('td', {class: 'mono'}, a.adjustment_id, h('span', {class: 'explain'}, fmtTime(a.at))), h('td', null, ADJUSTMENT_KIND_JA[a.kind] || a.kind), h('td', {class: 'mono'}, a.run_id), h('td', {class: 'num'}, num(a.reversed_amount)),
+      h('td', {class: 'mono small'}, a.original_allocation_ids.join(', ') || '—'), h('td', {class: 'mono small'}, a.new_allocation_ids.join(', ') || (a.clawback_ids.length ? '回収の請求の記録 ' + a.clawback_ids.join(', ') : '—')),
+      h('td', {class: 'small'}, a.decided_by + '：' + a.reason))), {testid: 'adjustments', empty: '調整はまだありません', stack: true})));
+  // 7. calendar
+  put(view, h('div', {class: 'card'}, h('h2', null, '営業日カレンダー（合成）'),
+    h('p', {class: 'small muted'}, cal.calendar_id + ' 版' + cal.version + ' ・ ハッシュ ' + short(cal.hash) + '。公式の資料（内閣府の祝日の一覧など）とは照合していない、研究用の合成のカレンダーです。'),
+    h('ol', {class: 'calendar', 'data-testid': 'calendar'}, cal.days.map(d => h('li', {class: d.business_day ? 'bd' : 'nbd'}, d.date.slice(5), h('span', {class: 'explain'}, d.business_day ? '営業日' : (d.label || '休業日')))))));
+}
+
 // ------------------------------------------------------------------ routing
-const ROUTES = {market: renderMarket, trade: renderTrade, asset: renderAsset, seller: renderSeller, portfolio: renderPortfolio, evidence: renderEvidence, risk: renderRisk};
+const ROUTES = {market: renderMarket, trade: renderTrade, asset: renderAsset, seller: renderSeller, portfolio: renderPortfolio, evidence: renderEvidence, risk: renderRisk, producer: renderProducer, coop: renderCoop};
 const TITLES = PAGE_JA;
 let navigated = false;
 async function render() {
