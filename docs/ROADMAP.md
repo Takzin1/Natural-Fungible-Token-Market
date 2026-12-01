@@ -35,9 +35,17 @@
 - [x] UI display text moved to `apps/market-web/messages-ja.js`, with stop reasons and next steps for users. Internal codes and APIs are unchanged.
 - [x] `npm run lint:ja`: report-only Japanese writing check.
 
+## Done in P82 (simulated producer distribution and Japan-native payouts)
+
+- [x] Pure BigInt distribution engine (declared bps, deductions rounded down, largest remainder with ties by producer_ref, exact conservation) and an independent Python `fractions` oracle (1,503 cases agree).
+- [x] Distribution inside the settlement transaction; producers, versioned policies approved by a different person, allocations (ACCRUED, RELEASABLE, FROZEN, RELEASED, ADJUSTED), holdback, delisting adjustment and policy correction as new records, statements.
+- [x] Revocation freezes only the affected asset's unpaid allocations and payouts; resume restores them. Ten scenarios, random interleaving with invariants after every step, journal-prefix replay, fault injection and SIGKILL.
+- [x] SIM-JPY, simulated rails (yen ledger, bank-transfer workflow, SIM-JPYC, SIM-USDC), a versioned synthetic business-day calendar, an assumed 15:00 JST cutoff, T+0/T+1, arrival notice, recall (組戻し), retry and hold.
+- [x] Cooperative and producer screens, frozen allocations on the risk page, browser E2E of the 12-step demo, benchmarks at 100 / 1,000 / 10,000 producers. See [P82_IMPLEMENTATION_REPORT](P82_IMPLEMENTATION_REPORT.md).
+
 ## Next (research, no real value)
 
-0. **P82: Producer Revenue Distribution Engine and Japan-native Settlement**, simulated only. See [P82_PLAN](P82_PLAN.md).
+0. **Comparison experiments for the research plan** (whole-market halt, full re-verification, claim-level control, node-level control). See [MITOU_ADVANCED_2027_RESEARCH_PLAN](MITOU_ADVANCED_2027_RESEARCH_PLAN.md).
 1. **Live NaFT link.** Run NaFT as a local service that signs and sequences impact events itself, with mTLS between hosts. Replace the offline bundle relay.
 2. **NaFT node-level engine.** Feed `eiApplyChange` deltas (`SEMANTIC_CHANGE` / `PROVENANCE_ONLY` / `NO_OP`) instead of legacy `analyzeImpact`. This removes the stale-but-unchanged noise on the NaFT side.
 3. **Market structure.** Add auctions for illiquid lots, IOC/FOK, an order-book data structure with O(log n) cancels, and per-organisation roles.

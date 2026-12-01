@@ -40,7 +40,7 @@ export const CODE_JA = {
   UNKNOWN_PRODUCER: 'この組合に登録されていない生産者が含まれています',
   PRODUCER_PERSONAL_DATA_SUSPECTED: '表示名に電話番号や口座番号のような数字の並びがあります。実在の個人の情報は登録できません',
   ACCOUNT_TENANT_NOT_A_PRODUCER_TENANT: 'ログインの紐付け先が生産者の利用者ではありません',
-  ASSET_ALREADY_HAS_ACTIVE_POLICY: 'この資産には有効な別のポリシーがあります。同じポリシーの新しい版として作成してください',
+  ASSET_ALREADY_HAS_ACTIVE_POLICY: 'この資産には有効な別のポリシーがあります。同じポリシーの新しいバージョンとして作成してください',
   POLICY_NOT_DRAFT: 'このポリシーは下書きではないため、承認できません',
   SUPERSEDED_POLICY_NOT_ACTIVE: '置き換え元のポリシーが有効ではありません',
   NO_ACTIVE_POLICY_FOR_ASSET: 'この資産に有効な分配ポリシーがありません',
@@ -55,13 +55,13 @@ export const CODE_JA = {
   RUN_HAS_OPEN_PAYOUTS: '振込の指図が残っています。先に取消か着金の確認をしてください',
   RUN_NOT_ACTIVE: '分配が保留中か調整済みのため、訂正できません',
   PAYOUT_IN_FLIGHT_RESOLVE_FIRST: '送金済みで着金を待っている振込があります。先に着金を確認するか組戻しをしてください',
-  CORRECTION_POLICY_NOT_A_NEWER_ACTIVE_VERSION: '訂正には、同じポリシーの承認済みの新しい版を選んでください',
+  CORRECTION_POLICY_NOT_A_NEWER_ACTIVE_VERSION: '訂正には、同じポリシーの承認済みの新しいバージョンを選んでください',
   CORRECTION_SHORTFALL_EXCEEDS_HOLDBACK: '支払済みの分を超える訂正で、不足額が保留分を上回ります。この訂正は記録できません',
   PAYOUT_NOT_AWAITING_ARRIVAL: 'この振込は着金を待っていません',
   PAYOUT_NOT_RETURNABLE: 'この振込は支払済みか取消済みのため、取消や組戻しはできません',
   RAIL_NOT_REVERSIBLE: 'この決済手段では送金後の組戻しはできません',
   RAIL_CURRENCY_MISMATCH: 'この決済手段では、その通貨を扱えません',
-  CALENDAR_OUT_OF_RANGE: '営業日カレンダーの対象期間外です。カレンダーの新しい版が必要です',
+  CALENDAR_OUT_OF_RANGE: '営業日カレンダーの対象期間外です。カレンダーの新しいバージョンが必要です',
   PRODUCER_NOT_FOUND: '生産者が見つからないか、閲覧の権限がありません',
   RUN_NOT_FOUND: '分配が見つからないか、閲覧の権限がありません',
   POLICY_NOT_FOUND: 'ポリシーが見つからないか、閲覧の権限がありません',
@@ -139,7 +139,7 @@ export const DIST_STATUS_JA = {
   ACCRUED: '計上済み（確定前）', RELEASABLE: '確定（振込の指図待ち）', FROZEN: '保留中', RELEASED: '支払済み（模擬）', ADJUSTED: '調整済み',
   SCHEDULED: '振込予定', HELD: '保留中', FAILED_RETRYABLE: '振込に失敗（再実行できます）', SENT_AWAITING_ARRIVAL: '送金済み・着金待ち（模擬）', PAID: '支払済み（模擬）',
   CANCELLED: '取消済み', RETURNED: '組戻し済み（模擬）',
-  DRAFT: '下書き（承認待ち）', ACTIVE: '有効', SUPERSEDED: '新しい版に置き換え済み', ADJUSTED_DELISTED: '上場廃止の調整済み',
+  DRAFT: '下書き（承認待ち）', ACTIVE: '有効', SUPERSEDED: '新しいバージョンに置き換え済み', ADJUSTED_DELISTED: '上場廃止の調整済み',
   RECORDED_SIMULATED_NOT_COLLECTED: '記録のみ（回収はしません）'
 };
 export const HOLDBACK_STATE_JA = {HELD: '組合で保留中', FROZEN: '凍結中', RELEASED: '生産者に払い出し済み', ADJUSTED: '調整で戻し済み'};

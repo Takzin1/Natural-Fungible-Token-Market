@@ -103,7 +103,7 @@ try {
   assert.equal(await page.locator('[data-testid=producers] tbody tr').count(), 3);
   assert.match(await text('#share-sum'), /合計 10,000 bps（100%）/);
   await page.click('#btn-create-policy');
-  assert.match(await toast(/下書きとして作成しました/), /DPL-000001（版1）/);
+  assert.match(await toast(/下書きとして作成しました/), /DPL-000001（バージョン1）/);
   const own = page.locator('[data-approve="DPL-000001"]');
   assert.equal(await own.isDisabled(), true, 'the creator cannot approve');
   await shot('p82-01-coop-policy', '[data-testid=policies]');

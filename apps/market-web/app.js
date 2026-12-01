@@ -450,7 +450,7 @@ async function renderProducer(view) {
           h('dt', null, '端数（組合）'), h('dd', null, num(l.basis.rounding_residual)), h('dt', null, '生産者への分配の総額'), h('dd', null, num(l.basis.producer_pool)),
           h('dt', null, 'あなたの割合'), h('dd', null, pct(l.basis.my_bps) + '（' + l.basis.my_bps + ' bps）'),
           h('dt', null, '端数の配り方'), h('dd', null, '最大剰余法（同じ大きさの端数は参照番号の順）'),
-          h('dt', null, 'ポリシー'), h('dd', {class: 'mono'}, l.policy_id + ' 版' + l.policy_version + ' ・ ' + short(l.policy_hash)),
+          h('dt', null, 'ポリシー'), h('dd', {class: 'mono'}, l.policy_id + '（バージョン' + l.policy_version + '）・ ' + short(l.policy_hash)),
           h('dt', null, '根拠の証憑'), h('dd', {class: 'mono'}, short(l.evidence_package_hash)))))
       )), {testid: 'statement-lines', empty: '分配はまだありません', stack: true}),
       st.recovery_claims.length ? h('div', null, h('h3', null, '回収の請求の記録（模擬）'), h('p', {class: 'small muted'}, '上場廃止や訂正で、支払済みの額が本来より多かったことの記録です。このサンドボックスは回収も相殺もしません。'),
@@ -492,7 +492,7 @@ async function renderCoop(view) {
     rule: h('select', {id: 'pol-rule'}, ['T0', 'T1'].map(r => h('option', {value: r}, VALUE_RULE_JA[r]))),
     railJpyc: h('select', {id: 'pol-rail-jpyc'}, ['SIM-ZENGIN-TRANSFER', 'SIM-JPYC'].map(r => h('option', {value: r}, rails.find(x => x.rail_id === r).label_ja))),
     railJpy: h('select', {id: 'pol-rail-jpy'}, ['SIM-ZENGIN-TRANSFER', 'SIM-JPY-LEDGER'].map(r => h('option', {value: r}, rails.find(x => x.rail_id === r).label_ja))),
-    supersede: h('select', {id: 'pol-supersede'}, h('option', {value: ''}, '新しいポリシー'), active.map(p => h('option', {value: p.policy_id}, p.policy_id + ' 版' + p.version + ' の次の版'))), note: h('input', {id: 'pol-note', maxlength: 500, value: ''})};
+    supersede: h('select', {id: 'pol-supersede'}, h('option', {value: ''}, '新しいポリシー'), active.map(p => h('option', {value: p.policy_id}, p.policy_id + '（バージョン' + p.version + '）の次のバージョン'))), note: h('input', {id: 'pol-note', maxlength: 500, value: ''})};
   put(view, h('div', {class: 'card'}, h('h2', null, '2. 分配ポリシーの作成'),
     h('div', {class: 'notice'}, '控除の割合、保留の日数、振込日の決め方、決済手段の初期値は研究用の仮定値です。業界の標準や実際の金融機関の条件ではありません。割合は組合が宣言する値で、研究上の推計からは計算しません。'),
     n ? h('div', null,
@@ -502,14 +502,14 @@ async function renderCoop(view) {
       h('fieldset', null, h('legend', null, '振込'), h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '確定までの保留の日数', f.days), h('label', {class: 'field'}, '振込日の決め方（銀行振込）', f.rule),
         h('label', {class: 'field'}, 'SIM-JPYC で売れた代金', f.railJpyc), h('label', {class: 'field'}, 'SIM-JPY で売れた代金', f.railJpy)),
         h('p', {class: 'explain'}, '模擬の銀行振込は、締め時刻を日本時間 ' + rails.find(x => x.rail_id === 'SIM-ZENGIN-TRANSFER').cutoff_jst + ' と仮定し、合成の営業日カレンダーで振込日を決めます。SIM-USDC で売れた代金は SIM-USDC のまま扱います（比較用）。')),
-      h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '版', f.supersede), h('label', {class: 'field'}, 'メモ（任意）', f.note)),
+      h('div', {class: 'toolbar'}, h('label', {class: 'field'}, 'バージョン', f.supersede), h('label', {class: 'field'}, 'メモ（任意）', f.note)),
       h('button', {id: 'btn-create-policy', onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/policies', {
         asset_ids: [...view.querySelectorAll('[data-policy-asset]')].filter(x => x.checked).map(x => x.dataset.policyAsset),
         deductions: {mrv_cost_bps: Number.parseInt(f.mrv.value, 10), coop_fee_bps: Number.parseInt(f.coop.value, 10), holdback_bps: Number.parseInt(f.hold.value, 10)},
         shares: shareInputs.map(x => ({producer_ref: x.dataset.share, bps: Number.parseInt(x.value, 10) || 0})).filter(x => x.bps !== 0),
         hold_period_days: Number.parseInt(f.days.value, 10), value_date_rule: f.rule.value, payout_rails: {'SIM-JPYC': f.railJpyc.value, 'SIM-JPY': f.railJpy.value},
         ...(f.supersede.value ? {supersedes_policy_id: f.supersede.value} : {}), ...(f.note.value.trim() ? {note: f.note.value.trim()} : {})}),
-        r => r.result.policy.policy_id + '（版' + r.result.policy.version + '）を下書きとして作成しました。別の承認者が承認すると有効になります')}, '下書きとして作成')) : h('div', {class: 'empty'}, '先に生産者を登録してください')));
+        r => r.result.policy.policy_id + '（バージョン' + r.result.policy.version + '）を下書きとして作成しました。別の承認者が承認すると有効になります')}, '下書きとして作成')) : h('div', {class: 'empty'}, '先に生産者を登録してください')));
   // 3. policies and approval
   const approveRow = p => {
     const reason = h('input', {placeholder: '承認の理由（10文字以上）', maxlength: 1000, 'data-approve-reason': p.policy_id, 'aria-label': p.policy_id + ' の承認の理由'});
@@ -518,10 +518,10 @@ async function renderCoop(view) {
       onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/policies/' + p.policy_id + '/approve', {reason: reason.value}), r => r.result.policy.policy_id + ' を承認しました（有効）')}, '承認する'),
       self ? h('span', {class: 'explain'}, 'あなたが作成したため承認できません。承認者の利用者に切り替えてください') : null);
   };
-  put(view, h('div', {class: 'card'}, h('h2', null, '3. ポリシーと版、承認'),
-    h('p', {class: 'small muted'}, '作成した人と承認する人は別の人である必要があります。承認済みの版は変更できません。訂正するときは新しい版を作り、承認します。'),
+  put(view, h('div', {class: 'card'}, h('h2', null, '3. ポリシーとバージョン、承認'),
+    h('p', {class: 'small muted'}, '作成した人と承認する人は別の人である必要があります。承認済みのバージョンは変更できません。訂正するときは新しいバージョンを作り、承認します。'),
     table(['ポリシー', '状態', '対象', '割合', '控除', '振込', '作成と承認', ''], policies.map(p => h('tr', {'data-policy': p.policy_id},
-      h('td', {class: 'mono'}, p.policy_id + ' 版' + p.version, h('span', {class: 'explain', title: p.policy_hash}, 'ハッシュ ' + short(p.policy_hash))),
+      h('td', {class: 'mono'}, p.policy_id + '（バージョン' + p.version + '）', h('span', {class: 'explain', title: p.policy_hash}, 'ハッシュ ' + short(p.policy_hash))),
       h('td', null, distBadge(p.status)), h('td', {class: 'small'}, p.asset_ids.join(', ')),
       h('td', {class: 'small'}, p.shares.map(x => nameOf(x.producer_ref) + ' ' + pct(x.bps)).join('、'), (n => h('span', {class: 'explain'}, n ? '圃場の参照が証憑と一致：' + n + '人（割合には使いません）' : '割合は組合の宣言のみ'))(p.membership.filter(m => m.basis === 'FIELD_REF_IN_ASSET_EVIDENCE').length)),
       h('td', {class: 'small'}, 'MRV ' + pct(p.deductions.mrv_cost_bps) + ' ・ 組合 ' + pct(p.deductions.coop_fee_bps) + ' ・ 保留 ' + pct(p.deductions.holdback_bps)),
@@ -567,14 +567,14 @@ async function renderCoop(view) {
     h('p', {class: 'small muted'}, '過去の分配や支払済みの記録は書き換えません。上場廃止とポリシーの訂正は、元の記録を参照する新しい調整として記録します。支払済みの額を超える分は、回収の請求の記録（模擬）だけを残します。'),
     delistRuns.length || corrRuns.length ? h('div', null, h('label', {class: 'field'}, '調整の理由', adjReason),
       h('div', {class: 'row-actions'}, delistRuns.map(r => h('button', {class: 'small danger', 'data-adjust-delist': r.run_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/adjustments', {run_id: r.run_id, kind: 'DELIST_REVERSAL', reason: adjReason.value}), x => x.result.adjustment.adjustment_id + ' を記録しました')}, r.run_id + '：上場廃止の調整を記録')),
-        corrRuns.map(({r, next}) => h('button', {class: 'small', 'data-adjust-correct': r.run_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/adjustments', {run_id: r.run_id, kind: 'POLICY_CORRECTION', policy_id: next.policy_id, reason: adjReason.value}), x => x.result.adjustment.adjustment_id + ' を記録しました')}, r.run_id + '：' + next.policy_id + ' 版' + next.version + ' で訂正')))) : null,
+        corrRuns.map(({r, next}) => h('button', {class: 'small', 'data-adjust-correct': r.run_id, onclick: e => act(e.target, () => api('POST', '/api/v1/distribution/adjustments', {run_id: r.run_id, kind: 'POLICY_CORRECTION', policy_id: next.policy_id, reason: adjReason.value}), x => x.result.adjustment.adjustment_id + ' を記録しました')}, r.run_id + '：' + next.policy_id + '（バージョン' + next.version + '）で訂正')))) : null,
     table(['調整', '内容', '分配', {label: '戻した額', num: true}, '元の記録', '新しい記録', '判断者と理由'], adj.adjustments.map(a => h('tr', {'data-adjustment': a.adjustment_id},
       h('td', {class: 'mono'}, a.adjustment_id, h('span', {class: 'explain'}, fmtTime(a.at))), h('td', null, ADJUSTMENT_KIND_JA[a.kind] || a.kind), h('td', {class: 'mono'}, a.run_id), h('td', {class: 'num'}, num(a.reversed_amount)),
       h('td', {class: 'mono small'}, a.original_allocation_ids.join(', ') || '—'), h('td', {class: 'mono small'}, a.new_allocation_ids.join(', ') || (a.clawback_ids.length ? '回収の請求の記録 ' + a.clawback_ids.join(', ') : '—')),
       h('td', {class: 'small'}, a.decided_by + '：' + a.reason))), {testid: 'adjustments', empty: '調整はまだありません', stack: true})));
   // 7. calendar
   put(view, h('div', {class: 'card'}, h('h2', null, '営業日カレンダー（合成）'),
-    h('p', {class: 'small muted'}, cal.calendar_id + ' 版' + cal.version + ' ・ ハッシュ ' + short(cal.hash) + '。公式の資料（内閣府の祝日の一覧など）とは照合していない、研究用の合成のカレンダーです。'),
+    h('p', {class: 'small muted'}, cal.calendar_id + '（バージョン' + cal.version + '）・ ハッシュ ' + short(cal.hash) + '。公式の資料（内閣府の祝日の一覧など）とは照合していない、研究用の合成のカレンダーです。'),
     h('ol', {class: 'calendar', 'data-testid': 'calendar'}, cal.days.map(d => h('li', {class: d.business_day ? 'bd' : 'nbd'}, d.date.slice(5), h('span', {class: 'explain'}, d.business_day ? '営業日' : (d.label || '休業日')))))));
 }
 

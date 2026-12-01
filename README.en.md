@@ -6,11 +6,11 @@
 
 NaFT Market is a research project on market infrastructure that connects the environmental value produced by primary industries to trading, settlement and, eventually, revenue for producers.
 
-The current prototype uses synthetic assets and simulated stablecoin units (SIM-USDC, SIM-JPYC). It tests how a market can verify the evidence behind an environmental claim, match orders, settle trades, and stop and resume trading when that evidence is revoked. Revenue distribution to producers is not implemented; it is the goal of the next phase ([P82](docs/P82_PLAN.md)).
+The current prototype uses synthetic assets and simulated settlement units (SIM-USDC, SIM-JPYC, SIM-JPY). It tests how a market can verify the evidence behind an environmental claim, match orders, settle trades, and stop and resume trading when that evidence is revoked. P82 adds simulated revenue distribution to a cooperative and synthetic producers and simulated yen payouts; a revocation freezes only the affected asset's unpaid allocations ([P82_IMPLEMENTATION_REPORT](docs/P82_IMPLEMENTATION_REPORT.md), in Japanese).
 
 ## Status
 
-This README describes the P81 development branch ([PR #3](https://github.com/Takzin1/Natural-Fungible-Token-Market/pull/3), not merged). `main` still holds the earlier CLI prototype.
+This README describes the P82 development branch (`feat/p82-producer-distribution-japan-settlement`, not merged), stacked on P81 ([PR #3](https://github.com/Takzin1/Natural-Fungible-Token-Market/pull/3)) and P81.5 ([PR #4](https://github.com/Takzin1/Natural-Fungible-Token-Market/pull/4)), both not merged. `main` still holds the earlier CLI prototype.
 
 > Research sandbox. Only independently generated synthetic assets are traded, and settlement happens only in simulated units on an internal ledger. No real carbon credits, legal rights, real stablecoins, blockchain transactions or financial products are involved. There is no production settlement code path, and no environment variable can enable one.
 
@@ -58,7 +58,9 @@ Each feature below is covered by automated tests.
 | Pricing | BigInt fixed point, no floating point in amounts. FX and peg values are assumptions with expiry and confidence; stale or anomalous values stop new orders and settlement |
 | Evidence changes | Affected assets are found from NaFT impact classification and provenance graphs and suspended alone; open orders are cancelled and unsettled trades held. An unknown scope or a gap in the event sequence suspends all assets from that source |
 | Records and recovery | Every command, including rejections, goes to a hash-chained audit log and an fsync'ed append-only journal that is replayed and compared on start. After a SIGKILL the server restarts without losing acknowledged commands |
-| API and UI | 42 HTTP routes (19 of them change state) with an OpenAPI document, and seven Japanese screens |
+| Producer distribution (P82) | Shares declared by the cooperative and approved by a different person; BigInt largest remainder; gross = market fee + seller receipt and seller receipt = MRV cost + coop fee + holdback + rounding + Σ allocations, exact to the minor unit; freeze on revocation, restore on resume; corrections and delisting as new records |
+| Simulated yen payouts (P82) | Yen ledger, bank-transfer workflow simulation (assumed 15:00 JST cutoff, synthetic business-day calendar, T+0/T+1, arrival notice, recall, retry), simulated tokens. No bank or chain connection |
+| API and UI | 65 HTTP routes (30 of them change state) with an OpenAPI document, and nine Japanese screens |
 
 A matching hash shows that the imported bytes equal an independently pinned value. It does not prove that observations are authentic, scientifically valid or backed by legal rights.
 
@@ -118,9 +120,10 @@ For the E2E run, install Playwright outside the repository dependencies: `npm in
 
 | Check | Result | Conditions |
 | --- | --- | --- |
-| `npm test` | 86 of 86 pass (including the 21 tests that predate P81) | Node.js 20.20.2, 22.23.4, 24.22.3 |
-| `npm run test:e2e` | 16 of 16 steps pass | Chromium 153 (Playwright 1.63.0), desktop and 375 px widths |
-| GitHub Actions (PR #3, `76e6617`) | Tests on Node 20, 22, 24 and E2E pass | — |
+| `npm test` | 117 of 117 pass (including the 21 tests that predate P81 and the 86 of P81) | Node.js 20.20.2, 22.23.4, 24.22.3 (local) |
+| Python oracle for distribution | 1,503 cases agree with the JavaScript engine | Python 3 `fractions` |
+| `npm run test:e2e` | 16 of 16 P81 steps and 13 of 13 P82 steps pass | Chromium 153 (Playwright 1.63.0), desktop and 375 px widths |
+| GitHub Actions (P81 PR #3, `76e6617`) | Tests on Node 20, 22, 24 and E2E pass; P82 is checked on its PR | — |
 
 The E2E also checks text contrast (WCAG AA), the 375 px layout and visible keyboard focus. Firefox, Safari, real phones and screen readers are not tested.
 
@@ -137,8 +140,9 @@ Benchmarks use synthetic data on one cloud VM (Intel Xeon 2.30 GHz, 4 vCPUs, Nod
 
 | Item | Status |
 | --- | --- |
-| Revenue distribution to producers | Not implemented; planned for P82 (simulation only) |
-| Yen settlement with business days, cut-off times and simulated bank transfers | Not implemented; planned for P82 |
+| Offset of recovery claims, period-based distribution, automatic holdback release, invoice fields | Not implemented (distribution is per trade; recovery claims are records only) |
+| Real bank transfers, official holiday data | Not implemented (payouts are simulated; the calendar is synthetic and unverified) |
+| Node-level selective control (NaFT `eiApplyChange`) | Not implemented; design D of the research plan |
 | Live link to NaFT Core | Not implemented; offline files only |
 | Independent distribution of trusted pins | Not implemented; demo pins come from the same export as the bundle |
 | Testnet settlement | Not implemented; the adapter only has gates and an empty allowlist |
@@ -148,14 +152,14 @@ Benchmarks use synthetic data on one cloud VM (Intel Xeon 2.30 GHz, 4 vCPUs, Nod
 | | Real environmental-asset trading | NaFT Market (research sandbox) |
 | --- | --- | --- |
 | Assets | Certified credits issued on a registry | Synthetic assets, always "not certified" |
-| Settlement | Bank transfers, real electronic payment instruments | Simulated units on an internal ledger |
+| Settlement | Bank transfers, real electronic payment instruments | Simulated units on an internal ledger; producer payouts are simulated too |
 | Rights | Transfer of legal rights | Mock confirmation by a synthetic registry |
 | Participants | Identity and sanctions checks | Sandbox persona selection only |
 | Regulation | May fall under payment and financial regulation | Research prototype that moves no real value |
 
 ## Documentation
 
-All documents in `docs/` are in Japanese. Start with [ARCHITECTURE](docs/ARCHITECTURE.md), [P81_IMPLEMENTATION_REPORT](docs/P81_IMPLEMENTATION_REPORT.md), [TEST_REPORT](docs/TEST_REPORT.md), [BENCHMARK_REPORT](docs/BENCHMARK_REPORT.md), [CODE_AUDIT_P81](docs/CODE_AUDIT_P81.md), [SECURITY_MODEL](docs/SECURITY_MODEL.md), [LEGAL_AND_COMPLIANCE_BOUNDARIES](docs/LEGAL_AND_COMPLIANCE_BOUNDARIES.md) and [P82_PLAN](docs/P82_PLAN.md). The API is described in [openapi.json](docs/openapi.json).
+All documents in `docs/` are in Japanese. Start with [ARCHITECTURE](docs/ARCHITECTURE.md), [P81_IMPLEMENTATION_REPORT](docs/P81_IMPLEMENTATION_REPORT.md), [TEST_REPORT](docs/TEST_REPORT.md), [BENCHMARK_REPORT](docs/BENCHMARK_REPORT.md), [CODE_AUDIT_P81](docs/CODE_AUDIT_P81.md), [SECURITY_MODEL](docs/SECURITY_MODEL.md), [LEGAL_AND_COMPLIANCE_BOUNDARIES](docs/LEGAL_AND_COMPLIANCE_BOUNDARIES.md) and [P82_PLAN](docs/P82_PLAN.md). P82: [P82_IMPLEMENTATION_REPORT](docs/P82_IMPLEMENTATION_REPORT.md), [PRODUCER_DISTRIBUTION_ENGINE](docs/PRODUCER_DISTRIBUTION_ENGINE.md), [JAPAN_NATIVE_SETTLEMENT](docs/JAPAN_NATIVE_SETTLEMENT.md), [P82_SECURITY_AND_INVARIANTS](docs/P82_SECURITY_AND_INVARIANTS.md), [P82_BENCHMARK_REPORT](docs/P82_BENCHMARK_REPORT.md), [P82_DEMO_GUIDE](docs/P82_DEMO_GUIDE.md), [MITOU_ADVANCED_2027_RESEARCH_PLAN](docs/MITOU_ADVANCED_2027_RESEARCH_PLAN.md), [RELATED_WORK_AND_NOVELTY](docs/RELATED_WORK_AND_NOVELTY.md), [CLAIMS_EVIDENCE_MATRIX](docs/CLAIMS_EVIDENCE_MATRIX.md), [RESEARCH_REPRODUCIBILITY](docs/RESEARCH_REPRODUCIBILITY.md). The API is described in [openapi.json](docs/openapi.json).
 
 ## License and related repositories
 
