@@ -15,7 +15,11 @@ export const ACCOUNTS = Object.freeze({
   fees: 'MARKET:FEES',
   retired: 'RETIRED:SIMULATED',
   simIssuer: currencyCode => 'SIM-ISSUER:' + currencyCode,
-  registryIssuer: 'REGISTRY-ISSUER:NFTM-SYNTHETIC-REGISTRY'
+  registryIssuer: 'REGISTRY-ISSUER:NFTM-SYNTHETIC-REGISTRY',
+  // P82 producer distribution (all simulated; amounts move only inside this ledger).
+  dist: (coopTenant, bucket) => 'DIST:' + coopTenant + ':' + bucket,          // MRV_COST | COOP_FEE | HOLDBACK | ROUNDING | ADJUSTMENT_RESERVE
+  producer: (producerRef, bucket) => 'PRODUCER:' + producerRef + ':' + bucket, // ACCRUED | RELEASABLE | FROZEN | PAID
+  payout: payoutId => 'PAYOUT:' + payoutId                                      // funds of an open payout instruction
 });
 const ISSUER = /^(SIM-ISSUER:|REGISTRY-ISSUER:)/;
 

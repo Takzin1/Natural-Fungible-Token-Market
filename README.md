@@ -6,11 +6,11 @@
 
 NaFT Market は、一次産業が生み出す環境価値を、取引と決済、そして生産者への収益の還元につなげるための市場基盤を研究開発するプロジェクトです。
 
-現在は合成資産と模擬のステーブルコイン単位（SIM-USDC、SIM-JPYC）を使い、環境価値の根拠となる証憑の確認、売買、決済、証憑の失効にあわせた取引の停止と再開を検証しています。生産者への収益の分配はまだ実装しておらず、次の段階（[P82](docs/P82_PLAN.md)）の開発目標です。
+現在は合成資産と模擬の決済単位（SIM-USDC、SIM-JPYC、SIM-JPY）を使い、環境価値の根拠となる証憑の確認、売買、決済、証憑の失効にあわせた取引の停止と再開を検証しています。P82 では、売れた代金を組合と合成の生産者に配る分配と、円建ての模擬の振込を加えました。証憑が失効すると、その資産の未払いの分配だけを止めます（[P82 実装報告](docs/P82_IMPLEMENTATION_REPORT.md)）。
 
 ## 開発状況
 
-この README は P81 の開発ブランチ（[PR #3](https://github.com/Takzin1/Natural-Fungible-Token-Market/pull/3)、未マージ）の内容を説明しています。`main` には P81 より前の CLI 版が残っています。
+この README は P82 の開発ブランチ（`feat/p82-producer-distribution-japan-settlement`、未マージ）の内容を説明しています。このブランチは P81（[PR #3](https://github.com/Takzin1/Natural-Fungible-Token-Market/pull/3)）と P81.5（[PR #4](https://github.com/Takzin1/Natural-Fungible-Token-Market/pull/4)）の上に積んでいて、どちらも未マージです。`main` には P81 より前の CLI 版が残っています。
 
 > 研究用サンドボックスです。取引できるのは独立に生成した合成資産だけで、決済は内部台帳の上の模擬単位だけで行います。実際のカーボンクレジット、法的な権利、本物のステーブルコイン、ブロックチェーン上の取引、金融商品は扱いません。本番用の決済の処理はコードに存在せず、環境変数でも有効にできません。
 
@@ -24,6 +24,12 @@ NaFT Market は、一次産業が生み出す環境価値を、取引と決済�
 
 出品から再開までの流れを、自動テストが操作した実際の画面で9コマにまとめました（各コマの下に手順と「合成資産・模擬決済」の表示があります）。
 
+![P82 の流れ。分配ポリシー、分配の計算、生産者の明細、失効による凍結、関係のない資産の振込、再開と支払（6コマ）](docs/media/p82-distribution-flow.gif)
+
+P82 の流れです。組合が合成の生産者と分配の割合を決め、別の人が承認します。円建ての模擬の決済が完了すると、同じ処理の中で手数料、MRV の費用、組合の手数料、保留分、生産者ごとの金額を計算します。証憑が失効すると、その資産の未払いの分配だけを止め、関係のない資産の振込は続きます（[P82 のデモの手順](docs/P82_DEMO_GUIDE.md)）。
+
+![生産者の収益明細。自分の分配、状態ごとの合計、計算の根拠](docs/screenshots/p82-04-producer-statement.png)
+
 ## 解決したい課題
 
 温室効果ガスの削減や吸収といった環境価値は、農地、牧草地、藻場などの現場で生まれます。その量を示す根拠は測定、報告、検証（MRV）の手順と、方法論や係数のバージョンに依存しています。方法論や係数は改訂され、観測データや人の確認の記録が後から差し替わることもあります。
@@ -35,7 +41,7 @@ NaFT Market は、一次産業が生み出す環境価値を、取引と決済�
 
 NaFT Market は資産ごとに根拠の証憑と方法論のバージョンを結び付けておき、NaFT Core が出力した影響解析をもとに、影響を受けた資産だけの取引を止める仕組みを検証しています。止めた資産は後継の証憑の確認と人の判断を経て再開します。決済済みの記録は書き換えず、リスク通知を付けて残します。
 
-もう一つの課題は生産者への還元です。環境価値の代金が生産者に届くには、根拠の確認、売買、決済、分配が途切れずにつながっている必要があります。P81 では売買と決済までを模擬で実装し、分配は P82 で扱います。
+もう一つの課題は生産者への還元です。環境価値の代金が生産者に届くには、根拠の確認、売買、決済、分配が途切れずにつながっている必要があります。P81 では売買と決済までを、P82 では組合と生産者への分配と模擬の振込を実装しました（どれも模擬です）。
 
 ## 利用者と利用場面
 
@@ -47,6 +53,8 @@ NaFT Market は資産ごとに根拠の証憑と方法論のバージョンを�
 | 購入者（食品会社、商社） | 見積を取り、注文し、模擬決済の結果と保有を確かめる | 取引、保有と残高 |
 | リスク管理者 | 停止した資産の再確認、保留中の決済の解除や取り消しを、理由を記録して判断する | リスク管理と監査 |
 | 市場管理者 | NaFT Core の変更イベントを市場へ送る、価格の前提の更新、市場の緊急停止 | リスク管理と監査 |
+| 組合の分配担当と承認者（P82） | 合成の生産者の登録、分配ポリシーの作成と承認（作成者と承認者は別の人）、分配の結果、模擬の振込、調整 | 分配の管理 |
+| 生産者 A〜C（P82） | 自分の分配、振込の予定、保留の理由、計算の根拠を見る | 収益明細 |
 
 <table>
 <tr>
@@ -78,7 +86,9 @@ NaFT Market は資産ごとに根拠の証憑と方法論のバージョンを�
 | 価格の扱い | BigInt の固定小数点で計算する（浮動小数点を使わない）。為替とペッグは期限と信頼度の付いた仮定値で、期限切れや異常を検知すると新しい注文と決済を止める | [決済](docs/STABLECOIN_SETTLEMENT.md) |
 | 証憑の変更への対応 | NaFT の影響解析と来歴グラフから影響を受けた資産を絞り込み、その資産だけを止める。未約定の注文は取り消し、未完了の決済は保留する。範囲が分からないときと、イベントの番号が欠けたときは、その発信元の資産をすべて止める | [リスクエンジン](docs/RISK_ENGINE.md) |
 | 記録と回復 | すべての操作（拒否を含む）をハッシュ連鎖の監査記録と、fsync 付きの追記型ジャーナルに残す。起動時にジャーナルを再生して結果を照合する。強制終了の後も、応答済みの操作を失わずに再起動する | [コード監査](docs/CODE_AUDIT_P81.md) |
-| HTTP API と画面 | 42 の API 経路（状態を変えるものは19）と OpenAPI。7つの日本語の画面 | [openapi.json](docs/openapi.json) |
+| 生産者への分配（P82） | 組合が宣言し別の人が承認した割合で、売れた代金を配る。BigInt と最大剰余法で、売却額と組合の受取額の保存の式を最小単位まで満たす。失効すると未払いの分配を凍結し、再開で戻す。訂正と上場廃止は新しい記録として残す | [分配エンジン](docs/PRODUCER_DISTRIBUTION_ENGINE.md) |
+| 日本向けの模擬の振込（P82） | 模擬の円台帳、銀行振込の手順の模擬（締め時刻、営業日、T+0/T+1、着金の確認、組戻し、再試行）、模擬のトークン。営業日はバージョン付きの合成のカレンダー | [日本向けの決済](docs/JAPAN_NATIVE_SETTLEMENT.md) |
+| HTTP API と画面 | 65 の API 経路（状態を変えるものは30）と OpenAPI。9つの日本語の画面（P82 で「分配の管理」と「収益明細」を追加） | [openapi.json](docs/openapi.json) |
 
 ## 技術的な特徴
 
@@ -168,6 +178,7 @@ npm start                # http://127.0.0.1:8790/（.nftm-data/ にジャーナ�
 npm run start:memory     # メモリだけで起動（毎回初期状態から）
 npm run test:e2e         # 実際のブラウザでの E2E（Playwright と Chromium が必要。未導入なら SKIPPED で終わる）
 npm run bench:quick      # ベンチマークの正しさの検査だけを短く実行
+npm run bench:p82:quick  # P82 の分配のベンチマークの正しさの検査だけ（測定は npm run bench:p82）
 npm run demo             # P81 より前の CLI のデモ（互換のため残している）
 npm run demo:connected   # P81 より前の NaFT BlueCarbon 連携のデモ（同上）
 npm run lint:ja          # 日本語の文書と画面文言の見直し候補の一覧（報告だけ）
@@ -179,10 +190,11 @@ E2E を動かすときは、リポジトリの依存にせずに Playwright を�
 
 | 検査 | 結果 | 条件 |
 | --- | --- | --- |
-| `npm test` | 86件すべて成功（P81 より前からある21件を含む） | Node.js 20.20.2、22.23.4、24.22.3 |
-| `npm run test:e2e` | 16ステップすべて成功 | Chromium 153（Playwright 1.63.0）、デスクトップ幅と 375px 幅 |
-| GitHub Actions（PR #3、`76e6617`） | Node 20、22、24 のテストと E2E が成功 | — |
-| `npm run bench:quick`、`demo`、`demo:connected` | 成功 | — |
+| `npm test` | 117件すべて成功（P81 より前からある21件、P81 の86件を含む） | Node.js 20.20.2、22.23.4、24.22.3（ローカル） |
+| 分配の Python オラクル | 1,503 件で JavaScript の結果と一致 | Python 3（標準ライブラリの `fractions`） |
+| `npm run test:e2e` | P81 の16ステップと P82 の13ステップがすべて成功 | Chromium 153（Playwright 1.63.0）、デスクトップ幅と 375px 幅 |
+| GitHub Actions（P81 の PR #3、`76e6617`） | Node 20、22、24 のテストと E2E が成功。P82 は PR の画面で確認 | — |
+| `npm run bench:quick`、`bench:p82:quick`、`demo`、`demo:connected` | 成功 | — |
 
 E2E では、完成条件の12ステップのほか、全テキストのコントラスト（WCAG AA）、375px 幅での表示、キーボードでのフォーカスの表示も検査しています。Firefox、Safari、実機のスマートフォン、スクリーンリーダーでは確認していません。
 
@@ -195,14 +207,24 @@ E2E では、完成条件の12ステップのほか、全テキストのコン�
 | 証憑の失効イベントから次の注文が拒否されるまで（HTTP、p50） | 2.16 ms（1.47〜2.31） |
 | 同時 5,000 リクエスト | 2,761 req/s（2,439〜4,115）。台帳の保存則、負の残高なし、監査連鎖の整合を確認 |
 
-測定の条件と限界は [ベンチマーク報告](docs/BENCHMARK_REPORT.md) に、テストの内容は [テスト報告](docs/TEST_REPORT.md) にあります。
+P82 の分配（同じ環境、5回の中央値）：
+
+| 測定 | 生産者 100 人 | 1,000 人 | 10,000 人 |
+| --- | ---: | ---: | ---: |
+| 約定・決済・分配の記録（1コマンド） | 1.87 ms | 7.93 ms | 88.4 ms |
+| 失効から凍結まで（配分 300 / 3,000 / 30,000 件） | 4.64 ms | 26.8 ms | 259 ms |
+| 再起動のジャーナルの再生 | 71 ms | 465 ms | 5,294 ms |
+
+測定の条件と限界は [ベンチマーク報告](docs/BENCHMARK_REPORT.md) と [P82 ベンチマーク報告](docs/P82_BENCHMARK_REPORT.md) に、テストの内容は [テスト報告](docs/TEST_REPORT.md) にあります。
 
 ## 未実装の機能と制約
 
 | 項目 | 状況 |
 | --- | --- |
-| 生産者への収益の分配 | 未実装。[P82 の計画](docs/P82_PLAN.md)（模擬の範囲で開発する予定） |
-| 円建ての決済（営業日、締め時刻、模擬の振込） | 未実装。P82 の計画 |
+| 生産者への分配の相殺、期間でまとめる分配、保留分の自動の払い出し、インボイスの欄 | 未実装（分配は約定ごと。回収の請求は記録だけ） |
+| 実際の振込、公式の祝日のデータ | 実装しない（振込は模擬。カレンダーは合成で、公式の資料と照合していない） |
+| 約定の受け渡しの受渡日待ち | 未実装（営業日と振込日は生産者への振込にだけ当てる） |
+| ノード単位の選択的な制御（NaFT の `eiApplyChange` との接続） | 未実装。[研究計画](docs/MITOU_ADVANCED_2027_RESEARCH_PLAN.md) の方式 D |
 | NaFT Core とのライブ連携 | 未実装。現在はオフラインのファイルだけ |
 | 信頼ピンの独立した配布 | 未実装。デモ用のピンは、証憑のバンドルと同じ書き出しで作っている |
 | テストネットでの決済 | 未実装。アダプターは確認の仕組みだけで、許可リストは空 |
@@ -214,7 +236,7 @@ E2E では、完成条件の12ステップのほか、全テキストのコン�
 | | 実際の取引 | NaFT Market（研究用サンドボックス） |
 | --- | --- | --- |
 | 取引する資産 | 認証済みのクレジット、登録簿上で発行された単位 | 独立に生成した合成資産。認証は常に「未認証」 |
-| 決済 | 銀行振込、実際の電子決済手段 | 内部台帳の上の模擬単位（SIM-USDC、SIM-JPYC） |
+| 決済 | 銀行振込、実際の電子決済手段 | 内部台帳の上の模擬単位（SIM-USDC、SIM-JPYC、SIM-JPY）。生産者への振込も模擬 |
 | 権利 | 法的な権利の移転 | 合成の登録簿による模擬の確認 |
 | 参加者の確認 | 本人確認、制裁リストとの照合 | サンドボックスの利用者を選ぶだけ |
 | 規制 | 資金決済法などの対象になりうる | 実際の価値を動かさない研究用の試作 |
@@ -225,11 +247,12 @@ E2E では、完成条件の12ステップのほか、全テキストのコン�
 
 | 読み手と目的 | 文書 |
 | --- | --- |
-| 全体像を知りたい | [アーキテクチャ](docs/ARCHITECTURE.md)、[P81 実装報告](docs/P81_IMPLEMENTATION_REPORT.md)、[ロードマップ](docs/ROADMAP.md) |
-| デモを動かしたい | [デモガイド](docs/DEMO_GUIDE.md) |
-| 各部分の仕様を知りたい | [市場エンジン](docs/MARKET_ENGINE.md)、[決済](docs/STABLECOIN_SETTLEMENT.md)、[Evidence Gateway](docs/EVIDENCE_GATEWAY.md)、[リスクエンジン](docs/RISK_ENGINE.md)、[OpenAPI](docs/openapi.json) |
-| 安全性と法的な制約を確かめたい | [セキュリティモデル](docs/SECURITY_MODEL.md)、[脅威モデル](docs/THREAT_MODEL.md)、[法務・コンプライアンスの境界](docs/LEGAL_AND_COMPLIANCE_BOUNDARIES.md) |
-| 品質の根拠を確かめたい | [テスト報告](docs/TEST_REPORT.md)、[ベンチマーク報告](docs/BENCHMARK_REPORT.md)、[P81 コード監査](docs/CODE_AUDIT_P81.md) |
+| 全体像を知りたい | [アーキテクチャ](docs/ARCHITECTURE.md)、[P81 実装報告](docs/P81_IMPLEMENTATION_REPORT.md)、[P82 実装報告](docs/P82_IMPLEMENTATION_REPORT.md)、[ロードマップ](docs/ROADMAP.md) |
+| デモを動かしたい | [デモガイド](docs/DEMO_GUIDE.md)、[P82 のデモの手順](docs/P82_DEMO_GUIDE.md) |
+| 各部分の仕様を知りたい | [市場エンジン](docs/MARKET_ENGINE.md)、[決済](docs/STABLECOIN_SETTLEMENT.md)、[Evidence Gateway](docs/EVIDENCE_GATEWAY.md)、[リスクエンジン](docs/RISK_ENGINE.md)、[分配エンジン](docs/PRODUCER_DISTRIBUTION_ENGINE.md)、[日本向けの決済](docs/JAPAN_NATIVE_SETTLEMENT.md)、[OpenAPI](docs/openapi.json) |
+| 安全性と法的な制約を確かめたい | [セキュリティモデル](docs/SECURITY_MODEL.md)、[脅威モデル](docs/THREAT_MODEL.md)、[P82 のセキュリティと不変条件](docs/P82_SECURITY_AND_INVARIANTS.md)、[法務・コンプライアンスの境界](docs/LEGAL_AND_COMPLIANCE_BOUNDARIES.md) |
+| 品質の根拠を確かめたい | [テスト報告](docs/TEST_REPORT.md)、[ベンチマーク報告](docs/BENCHMARK_REPORT.md)、[P82 ベンチマーク報告](docs/P82_BENCHMARK_REPORT.md)、[P81 コード監査](docs/CODE_AUDIT_P81.md)、[主張と根拠の対応表](docs/CLAIMS_EVIDENCE_MATRIX.md)、[研究の再現の手順](docs/RESEARCH_REPRODUCIBILITY.md) |
+| 研究の計画と位置づけを知りたい | [未踏アドバンスト 2027 の研究計画（案）](docs/MITOU_ADVANCED_2027_RESEARCH_PLAN.md)、[関連研究と新規性の仮説](docs/RELATED_WORK_AND_NOVELTY.md) |
 | 経緯と今後を知りたい | [P81 改造前の監査](docs/P81_REPOSITORY_AUDIT.md)、[NaFT との読み取り専用の接続](docs/NAFT_READONLY_CONNECTION.md)、[P82 開発計画](docs/P82_PLAN.md) |
 | 文書を書く・直す | [AGENTS.md](AGENTS.md)、[プロジェクトスキル（yomiyasu）](.claude/skills/README.md) |
 

@@ -20,6 +20,8 @@ import {sha256Hex} from '../../packages/shared/canonical.mjs';
 import {validate} from '../../packages/shared/schema.mjs';
 import {verifyEventSignature, signEvent} from '../../packages/risk-engine/risk.mjs';
 import {toImpactEvent} from '../../adapters/naft-core/evidence-bundle.mjs';
+import {RAILS, DEFAULT_RAIL, RAIL_ERROR_CLASSES} from '../../adapters/settlement-rails/rails.mjs';
+import {DEFAULT_CALENDAR, calendarView, localParts} from '../../packages/settlement-engine/business-calendar.mjs';
 
 const WEB_DIR = fileURLToPath(new URL('../market-web/', import.meta.url));
 const MIME = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml'};
@@ -133,6 +135,21 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
     'GET /api/v1/risk/held-settlements': () => ({settlements: market.heldSettlements()}),
     'GET /api/v1/audit/events': ctx => ({verification: market.s.audit.verify(), events: market.s.audit.query({subject: ctx.query.get('subject') || undefined, action: ctx.query.get('action') || undefined,
       limit: Math.min(500, Number.parseInt(ctx.query.get('limit') || '200', 10) || 200)})}),
+    'GET /api/v1/distribution/producers': ctx => ({producers: market.listProducers(ctx.auth.actor),
+      coop: ctx.auth.actor.roles.includes('COOP_ADMIN') ? {tenant_id: ctx.auth.actor.tenant_id, display_name: (market.tenants.get(ctx.auth.actor.tenant_id) || {}).display_name || null} : null}),
+    'GET /api/v1/distribution/producers/:id/statement': ctx => ({statement: market.statement(ctx.rawParam, ctx.auth.actor)}),
+    'GET /api/v1/distribution/statements/me': ctx => ({statements: market.myStatements(ctx.auth.actor)}),
+    'GET /api/v1/distribution/policies': ctx => ({policies: market.listPolicies(ctx.auth.actor)}),
+    'GET /api/v1/distribution/runs': ctx => ({runs: market.listRuns(ctx.auth.actor)}),
+    'GET /api/v1/distribution/runs/:id': ctx => ({run: market.getRun(ctx.rawParam, ctx.auth.actor)}),
+    'GET /api/v1/distribution/adjustments': ctx => market.listAdjustments(ctx.auth.actor),
+    'GET /api/v1/distribution/payouts': ctx => ({payouts: market.listPayouts(ctx.auth.actor)}),
+    'GET /api/v1/distribution/schedule': ctx => market.payoutSchedule(ctx.auth.actor),
+    'GET /api/v1/risk/frozen-allocations': () => ({assets: market.frozenAllocations()}),
+    'GET /api/v1/settlement/rails': () => ({rails: Object.values(RAILS), default_rail_by_currency: DEFAULT_RAIL, error_classes: RAIL_ERROR_CLASSES,
+      note: 'All rails are simulations inside the internal ledger. No bank connection, no Zengin message, no chain, no wallet. Cutoff and value-date rules are research assumptions.'}),
+    'GET /api/v1/settlement/calendar': ctx => calendarView(DEFAULT_CALENDAR, {from: /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('from') || '') ? ctx.query.get('from') : localParts(DEFAULT_CALENDAR, clock()).date,
+      days: Math.min(62, Number.parseInt(ctx.query.get('days') || '14', 10) || 14)}),
     'POST /api/v1/admin/naft/relay-event': (ctx, body) => ({result: relayBundleEvent(body.bundle_event_id, ctx.auth.actor.user_id)}),
     'GET /api/v1/admin/invariants': () => market.invariants(),
     'GET /api/v1/openapi.json': () => openapi,

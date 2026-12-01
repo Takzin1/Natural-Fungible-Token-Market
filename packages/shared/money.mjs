@@ -14,6 +14,7 @@ export const ROUNDING = Object.freeze(['DOWN', 'UP', 'HALF_UP', 'HALF_EVEN']);
  * Currencies known to the sandbox. SIM-* are simulated settlement units held only in the
  * internal ledger; they are not USDC or JPYC and are never transferred on any chain.
  * Decimals for SIM-* are choices of this simulation, not statements about real tokens.
+ * SIM-JPY (P82) is yen held only in the internal ledger; it is not a bank deposit.
  */
 export const CURRENCIES = Object.freeze({
   JPY: Object.freeze({code: 'JPY', decimals: 0, kind: 'FIAT_DISPLAY_ONLY', settlement: false, rounding: 'HALF_EVEN'}),
@@ -21,7 +22,10 @@ export const CURRENCIES = Object.freeze({
   'SIM-USDC': Object.freeze({code: 'SIM-USDC', decimals: 6, kind: 'SIMULATED_STABLECOIN', settlement: true, peg_reference: 'USD', rounding: 'DOWN',
     label: 'Simulated USD-pegged settlement unit (not USDC)'}),
   'SIM-JPYC': Object.freeze({code: 'SIM-JPYC', decimals: 18, kind: 'SIMULATED_STABLECOIN', settlement: true, peg_reference: 'JPY', rounding: 'DOWN',
-    label: 'Simulated JPY-pegged settlement unit (not JPYC)'})
+    label: 'Simulated JPY-pegged settlement unit (not JPYC)'}),
+  // P82: yen kept in the internal ledger (rail SIM-JPY-LEDGER / SIM-ZENGIN-TRANSFER). Not bank deposits, not electronic money.
+  'SIM-JPY': Object.freeze({code: 'SIM-JPY', decimals: 0, kind: 'SIMULATED_YEN_LEDGER', settlement: true, peg_reference: 'JPY', rounding: 'DOWN',
+    label: 'Simulated yen in the internal ledger (not bank deposits)'})
 });
 export const SETTLEMENT_CURRENCIES = Object.freeze(Object.keys(CURRENCIES).filter(c => CURRENCIES[c].settlement));
 

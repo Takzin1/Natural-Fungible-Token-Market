@@ -7,7 +7,8 @@
  * one at a time, so concurrent HTTP requests cannot interleave inside a command.
  *
  * Research sandbox: only synthetic assets, only simulated settlement units (SIM-USDC,
- * SIM-JPYC), no real value, no chain transaction, no certification.
+ * SIM-JPYC, SIM-JPY), no real value, no chain transaction, no certification.
+ * P82 adds producer distribution and simulated payouts (distribution-service.mjs).
  */
 import {Tx} from './transaction.mjs';
 import {MemoryJournal} from './journal.mjs';
@@ -26,8 +27,9 @@ import {preparePin, verifyCompilerEnvelope, verifyBlueCarbonReceipt, graphReache
 import {bookKey, newBook, sideList, insertionIndex, planMatch} from '../matching-engine/order-book.mjs';
 import {createSettlementAdapter, assertMarketCanSettleWith, fillAmounts, buyReservation} from '../settlement-engine/settlement.mjs';
 import {validateEventBody, sequenceDecision, resolveImpact} from '../risk-engine/risk.mjs';
+import {distributionState, DISTRIBUTION_COUNTERS, distributionMethods, DISTRIBUTION_COMMANDS} from './distribution-service.mjs';
 
-export const ROLES = Object.freeze(['TRADER', 'SELLER', 'RISK_OFFICER', 'MARKET_ADMIN', 'INTERNAL_EVENT_SOURCE']);
+export const ROLES = Object.freeze(['TRADER', 'SELLER', 'RISK_OFFICER', 'MARKET_ADMIN', 'INTERNAL_EVENT_SOURCE', 'COOP_ADMIN', 'PRODUCER']);
 export const MARKET_DEFAULTS = Object.freeze({buyer_fee_bps: 30, seller_fee_bps: 30, quote_ttl_ms: PRICING_DEFAULTS.quote_ttl_ms, field_ref_key: 'nftm-sandbox-field-pseudonymisation', source_max_silence_ms: null});
 const SANDBOX = 'Research sandbox. Synthetic assets and simulated settlement units only; no real value, no certified credit, no chain transaction.';
 
@@ -54,12 +56,13 @@ export class MarketService {
     this.tenants = new Map(tenants.map(t => [t.tenant_id, Object.freeze(Object.assign({}, t))]));
     this.journal = journal;
     this.s = {
-      counters: {asset: 0, listing: 0, order: 0, trade: 0, settlement: 0, retirement: 0, quote: 0, reverification: 0, alert: 0, orderSeq: 0},
+      counters: Object.assign({asset: 0, listing: 0, order: 0, trade: 0, settlement: 0, retirement: 0, quote: 0, reverification: 0, alert: 0, orderSeq: 0}, DISTRIBUTION_COUNTERS),
       assets: new Map(), orders: new Map(), books: new Map(), trades: new Map(), settlements: new Map(), retirements: new Map(), quotes: new Map(),
       serialIndex: new Map(), claimIndex: new Map(),   // registry indexes: serial -> asset, claim key -> latest asset
       evidence: new Map(), pins: new Map(), alerts: new Map(), reverifications: new Map(), sources: new Map(), events: new Map(), idempotency: new Map(),
       market: {halted: false, halt_reason: null, halted_at_ms: null}, failure: Object.fromEntries(SETTLEMENT_CURRENCIES.map(c => [c, 0])),
-      ledger: new Ledger(), audit: new AuditLog(), pricing: newPricingState()
+      ledger: new Ledger(), audit: new AuditLog(), pricing: newPricingState(),
+      ...distributionState()
     };
     this.replaying = false;
     const records = journal.read();
@@ -270,6 +273,7 @@ export class MarketService {
         ...(st.fees > 0n ? [{account: ACCOUNTS.fees, instrument: st.currency, amount: st.fees}] : [])]});
       this.s.ledger.transfer(tx, {at, ref: stlId, memo: 'simulated settlement: delivery leg', from: clearing, to: ACCOUNTS.available(st.buyer_tenant), instrument: 'ASSET:' + st.asset_id, amount: st.quantity});
       tx.update(this.s.settlements, stlId, {status: 'SETTLED', attempts, settled_at_ms: now});
+      this.autoDistribute(tx, stlId, now);              // P82: same transaction, only for the policy's cooperative as seller
     } else tx.update(this.s.settlements, stlId, {status: outcome.status, attempts});
     return this.s.settlements.get(stlId);
   }
@@ -344,7 +348,7 @@ export class MarketService {
       if (m.status === 'REVOKED') tx.update(this.s.evidence, m.package_hash, {status: 'REVOKED', revocation: {event_id: body.event_id, at: iso(now)}});
       else if (rec.status === 'CURRENT') tx.update(this.s.evidence, m.package_hash, {status: 'STALE', stale_by_event: body.event_id});
     }
-    const summary = {event_id: body.event_id, type: body.type, sequence_delivery: decision.kind, safe_mode: safeMode, affected_assets: [], cancelled_orders: [], held_settlements: [], risk_notices: [], reverification_requests: [], notes: impact.notes};
+    const summary = {event_id: body.event_id, type: body.type, sequence_delivery: decision.kind, safe_mode: safeMode, affected_assets: [], cancelled_orders: [], held_settlements: [], risk_notices: [], reverification_requests: [], frozen_distributions: [], notes: impact.notes};
     for (const a of [...affected.values()].sort((x, y) => x.asset_id < y.asset_id ? -1 : 1)) this.suspendAsset(tx, a, body, now, summary, decision);
     const alertId = this.alert(tx, now, {kind: 'IMPACT_EVENT', severity: safeMode ? 'HIGH' : summary.affected_assets.length ? 'MEDIUM' : 'INFO', event_id: body.event_id, event_type: body.type,
       message: body.reason, affected_assets: summary.affected_assets.slice(), safe_mode: safeMode});
@@ -379,6 +383,9 @@ export class MarketService {
           asset_id: asset.asset_id, message: 'Evidence behind a settled sandbox trade changed. The trade record is unchanged; investigation and correction history only.'}));
       }
     }
+    // P82: unpaid producer allocations of this asset are frozen; other assets' distributions continue.
+    const frozen = this.freezeAssetDistributions(tx, asset.asset_id, {event_id: body.event_id, event_type: body.type}, now);
+    if (frozen.allocations || frozen.runs || frozen.payouts_in_flight.length) summary.frozen_distributions.push(frozen);
     const preconditions = [];
     if (entry.successor_package_hash || ['METHODOLOGY_CHANGED', 'EVIDENCE_REVOKED', 'EVIDENCE_UPDATED', 'PACKAGE_SUPERSEDED'].includes(body.type) && !entry.safe_mode) preconditions.push('SUCCESSOR_PACKAGE_LINKABLE');
     if (body.type === 'OWNERSHIP_VERIFICATION_EXPIRED') preconditions.push('RIGHTS_RECONFIRMED');
@@ -432,6 +439,7 @@ export class MarketService {
     const asset = this.s.assets.get(assetId);
     if (open || asset.market_status !== 'SUSPENDED') return false;
     tx.update(this.s.assets, assetId, {market_status: 'LISTABLE', suspension: null, last_reverified_at_ms: now});
+    this.unfreezeAssetDistributions(tx, assetId, now, 'ASSET_RESUMED');
     return true;
   }
   /** Provenance-only requests resume automatically once a verified, eligible successor is linkable. */
@@ -459,6 +467,9 @@ export class MarketService {
     if (p.decision === 'DELIST') {
       this.closeRequest(tx, r, 'DELISTED', now, p.reason, actor.user_id);
       tx.update(this.s.assets, asset.asset_id, {market_status: 'DELISTED'});
+      const runs = (this.s.runIdsByAsset.get(asset.asset_id) || []).filter(id => this.s.runs.get(id).status === 'FROZEN');
+      if (runs.length) this.alert(tx, now, {kind: 'DISTRIBUTION_ADJUSTMENT_REQUIRED', severity: 'MEDIUM', asset_id: asset.asset_id, runs,
+        message: 'Asset delisted with frozen producer allocations. The cooperative records a delisting adjustment; frozen amounts stay frozen until then.'});
       return {subject: r.request_id, status: 'DELISTED', audit_summary: {asset_id: r.asset_id, decision: p.decision}};
     }
     const {unmet, successor} = this.unmetPreconditions(r, asset, now);
@@ -614,6 +625,7 @@ export class MarketService {
     }
     for (const a of this.s.assets.values()) if ((held.get('ASSET:' + a.asset_id) || 0n) !== BigInt(a.quantity_total)) problems.push('ASSET_SUPPLY:' + a.asset_id);
     const checks = this.stateInvariants(problems);
+    checks.distribution = this.distributionInvariants(problems);
     return {ledger: tb, audit, problems, checks, ok: tb.balanced && audit.status === 'VALID' && problems.length === 0};
   }
   /**
@@ -824,8 +836,10 @@ const COMMANDS = {
   INGEST_IMPACT_EVENT: {roles: ['INTERNAL_EVENT_SOURCE'], schema: {type: 'object', required: ['body'], properties: {body: {type: 'object', additionalProperties: true}}},
     run(tx, actor, p, now) { return this.ingestImpactEvent(tx, actor, p, now); }},
   SOURCE_HEARTBEAT: {roles: ['INTERNAL_EVENT_SOURCE'], schema: {type: 'object', required: ['source'], properties: {source: {type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{2,80}$'}}},
-    run(tx, actor, p, now) { const s = this.s.sources.get(p.source) || {next_expected: 1, received: [], gap_open: false, missing: []}; tx.put(this.s.sources, p.source, Object.assign({}, s, {last_contact_ms: now})); return {subject: p.source, last_contact: iso(now)}; }}
+    run(tx, actor, p, now) { const s = this.s.sources.get(p.source) || {next_expected: 1, received: [], gap_open: false, missing: []}; tx.put(this.s.sources, p.source, Object.assign({}, s, {last_contact_ms: now})); return {subject: p.source, last_contact: iso(now)}; }},
+  ...DISTRIBUTION_COMMANDS
 };
+Object.assign(MarketService.prototype, distributionMethods);
 export const COMMAND_NAMES = Object.freeze(Object.keys(COMMANDS));
 export function commandRoles(name) { return COMMANDS[name].roles.slice(); }
 export function commandSchema(name) { return COMMANDS[name].schema; }
