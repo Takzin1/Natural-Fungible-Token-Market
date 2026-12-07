@@ -14,3 +14,6 @@ out/
 
 # yomiyasu check records (local runs of .claude/skills/yomiyasu/scripts/yomiyasu_check.py)
 .yomiyasu/
+
+# Downloaded tools (TLC jar for scripts/formal/run-tlc.mjs; checked by SHA-256 before use)
+.cache/
