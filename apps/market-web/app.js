@@ -2,7 +2,8 @@
 // Rendering uses DOM nodes and textContent only (no HTML string interpolation).
 
 import {CODE_JA, REASON_JA, STOP_GUIDE_JA, EVENT_JA, ALERT_JA, LEVEL_JA, LIQUIDITY_JA, STATUS_JA, CAT_JA, PAGE_JA,
-  DIST_STATUS_JA, ALLOCATION_KIND_JA, ADJUSTMENT_KIND_JA, VALUE_RULE_JA, RAIL_ERROR_JA, HOLDBACK_STATE_JA} from './messages-ja.js';
+  DIST_STATUS_JA, ALLOCATION_KIND_JA, ADJUSTMENT_KIND_JA, VALUE_RULE_JA, RAIL_ERROR_JA, HOLDBACK_STATE_JA,
+  DECISION_JA, CONTROL_REASON_JA, RESUME_JA, NODE_TYPE_JA, TOUCH_JA, METHOD_JA, TRUTH_JA, FAMILY_JA} from './messages-ja.js';
 
 const state = {token: null, user: null, display: 'JPY', personas: [], status: null, timer: null};
 const reasonJa = code => { const base = String(code).split(':')[0]; return (REASON_JA[code] || REASON_JA[base] || code) + (REASON_JA[code] || REASON_JA[base] ? '（' + code + '）' : ''); };
@@ -240,8 +241,9 @@ async function renderAsset(view, assetId) {
       row('証憑パッケージ', 'SHA-256（正規化JSON）', h('a', {class: 'mono', href: '#/evidence/' + a.evidence.package_hash, 'data-testid': 'evidence-link'}, a.evidence.package_hash)),
       row('パッケージ状態', '', h('span', null, statusBadge(a.evidence.status), ' ', a.evidence.eligible ? badge('取引適格', 'ok') : badge('不適格', 'danger'), ' ', a.evidence.evaluation_status ? ja(a.evidence.evaluation_status) : '')),
       row('証憑の履歴', '再確認で後継のパッケージに付け替えた履歴', h('ol', null, a.evidence.history.map(x => h('li', {class: 'small'}, h('span', {class: 'mono'}, short(x.package_hash)), ' ' + fmtTime(x.linked_at) + ' ' + x.reason))))),
+      row('証憑のエポック', '取引の可否に関わる変更のたびに1つ進みます。古いエポックで出した見積もりや注文は使えません', h('span', {class: 'mono', 'data-testid': 'evidence-epoch'}, String(a.evidence_epoch ?? 0) + '（来歴 ' + String(a.provenance_epoch ?? 0) + '）')),
       h('p', {class: 'explain'}, 'ハッシュの一致は、取り込んだバイト列が独立に固定した値と同じであることだけを示します。観測の真正性・科学的妥当性・権利保有の証明ではありません。')),
-    h('p', null, h('a', {href: '#/trade/' + a.asset_id}, 'この資産を取引する →')));
+    h('p', null, h('a', {href: '#/trade/' + a.asset_id}, 'この資産を取引する →'), (has('RISK_OFFICER') || has('MARKET_ADMIN')) ? h('span', null, '　', h('a', {href: '#/impact/' + a.asset_id}, '証憑の変更がこの資産に届く経路を見る →')) : null));
 }
 
 async function renderSeller(view) {
@@ -578,12 +580,172 @@ async function renderCoop(view) {
     h('ol', {class: 'calendar', 'data-testid': 'calendar'}, cal.days.map(d => h('li', {class: d.business_day ? 'bd' : 'nbd'}, d.date.slice(5), h('span', {class: 'explain'}, d.business_day ? '営業日' : (d.label || '休業日')))))));
 }
 
+// ------------------------------------------------------------------ P83: Evidence Impact Explorer
+const nodeKind = id => { const p = String(id).split(':')[0]; return {naft: 'NAFT_NODE', claim: 'CLAIM', package: 'EVIDENCE_PACKAGE', methodology: 'METHODOLOGY_VERSION', asset: 'ENVIRONMENTAL_ASSET', order: 'ORDER', trade: 'TRADE',
+  settlement: 'SETTLEMENT', run: 'DISTRIBUTION_RUN', allocation: 'ALLOCATION', payout: 'PAYOUT', retirement: 'RETIREMENT'}[p] || 'NAFT_NODE'; };
+const nodeLabel = id => { const parts = String(id).split(':'), rest = parts.slice(1).join(':'); return /^[0-9a-f]{64}$/.test(rest) ? short(rest) : rest.length > 46 ? rest.slice(0, 44) + '…' : rest; };
+/** A dependency path as a chain of labelled nodes (text only; no HTML strings). */
+const pathChain = path => h('ol', {class: 'path-chain', 'aria-label': '依存の経路（変更された所から資産まで）'}, path.map((id, i) => h('li', {class: 'path-node ' + nodeKind(id).toLowerCase()},
+  h('span', {class: 'path-kind'}, NODE_TYPE_JA[nodeKind(id)] || nodeKind(id)), h('span', {class: 'mono path-id', title: id}, nodeLabel(id)), i < path.length - 1 ? h('span', {class: 'path-arrow', 'aria-hidden': 'true'}, '→') : null)));
+const decisionBadge = d => badge(DECISION_JA[d] || d, d === 'STOP' ? 'danger' : d === 'FOLLOW_UP' ? 'warn' : 'ok');
+const controlReason = r => (CONTROL_REASON_JA[r] || CONTROL_REASON_JA[String(r).split(':')[0]] || r);
+
+async function renderImpact(view, assetArg) {
+  put(view, h('h1', null, PAGE_JA.impact), h('p', {class: 'lead'}, 'NaFT Core から届いた証憑の変更が、どの資産・注文・決済・分配に届くかを依存の経路で示します。止めるのは検証の結果が変わった資産だけです。来歴だけの変更は取引を止めずに追跡します。'));
+  if (!(has('RISK_OFFICER') || has('MARKET_ADMIN'))) { put(view, needLogin('証憑の影響の確認（リスク管理者か市場管理者）')); return; }
+  const [{decisions}, scen, {assets}] = await Promise.all([api('GET', '/api/v1/risk/control-decisions'), api('GET', '/api/v1/admin/naft/node-delta-scenarios'), api('GET', '/api/v1/market/assets')]);
+  // 1. scenarios: node-level vs claim-level vs ground truth, and the relay for the market administrator
+  const label = {SEMANTIC_CHANGE: 'S', PROVENANCE_ONLY: 'P', NO_OP: '—'};
+  put(view, h('div', {class: 'card'}, h('h2', null, '1. NaFT Core の変更シナリオ'),
+    h('p', {class: 'small muted'}, '固定した NaFT のコミット（' + String(scen.source_commit || '').slice(0, 12) + '）で書き出した、合成データの変更です。ノード単位（D）の分類、クレーム単位（C、P81/P82 の方式）の分類、全件を計算し直した正解を並べます。S は止める必要がある変更、P は来歴だけの変更です。正解と違う所に下線を引きます。'),
+    table(['シナリオ', 'ノード単位（D）', 'クレーム単位（C）', '正解（全件の再計算）', ''], scen.scenarios.map(x => {
+      const truth = new Map(x.ground_truth.filter(r => r.label !== 'NONE').map(r => [r.claim_id, r.label === 'SEMANTIC' ? 'S' : r.label === 'PROVENANCE' ? 'P' : r.label]));
+      // Each Claim is marked when the method's label differs from the ground truth (a missed or an extra stop).
+      const cells = (rows, check) => rows.length ? h('span', null, rows.map((r, i) => h('span', {class: check && truth.get(r.claim_id) !== r.v ? 'label-diff' : null, title: check && truth.get(r.claim_id) !== r.v ? '正解は ' + (truth.get(r.claim_id) || '影響なし') : null},
+        (i ? '、' : '') + r.claim_id.replace('NFTM-CLM-', '#') + ' ' + r.v))) : '影響なし';
+      return h('tr', {'data-scenario': x.scenario_id}, h('td', null, h('span', {class: 'mono'}, x.scenario_id), h('span', {class: 'explain'}, (FAMILY_JA[x.family] || x.family) + ' ・ ' + (EVENT_JA[x.event_type] || x.event_type))),
+        h('td', {class: 'small', 'data-level': 'node'}, cells(x.node_level.filter(r => r.classification !== 'NO_OP').map(r => ({claim_id: r.claim_id, v: label[r.classification] || r.classification})), true)),
+        h('td', {class: 'small', 'data-level': 'claim'}, cells(x.claim_level.map(r => ({claim_id: r.claim_id, v: r.requires_reverification ? 'S' : 'P'})), true)),
+        h('td', {class: 'small'}, cells([...truth].map(([claim_id, v]) => ({claim_id, v})), false)),
+        h('td', null, x.relayed ? badge('送信済み', 'ok') : has('MARKET_ADMIN') ? h('button', {class: 'small', 'data-relay-node': x.scenario_id, onclick: e => act(e.target, () => api('POST', '/api/v1/admin/naft/relay-node-delta', {scenario_id: x.scenario_id}),
+          r => x.scenario_id + '：停止 ' + r.result.affected_assets.length + '件・追跡 ' + r.result.follow_up_assets.length + '件・継続 ' + r.result.continued_assets.length + '件')}, '市場へ送る') : '—'));
+    }), {testid: 'node-delta-scenarios', stack: true})));
+  // 2. decisions
+  const pick = (location.hash.split('?')[1] || '').replace(/^d=/, '') || (decisions[0] && decisions[0].decision_id);
+  const one = pick && decisions.some(d => d.decision_id === pick) ? (await api('GET', '/api/v1/risk/control-decisions/' + pick)).decision : null;
+  put(view, h('div', {class: 'card'}, h('h2', null, '2. 制御の判断（新しい順）'),
+    table(['判断', '変更', '停止', '追跡', '継続', '安全側の停止', '記録のハッシュ'], decisions.map(d => h('tr', {'data-decision': d.decision_id, class: d.decision_id === pick ? 'selected' : null},
+      h('td', null, h('a', {href: '#/impact' + (assetArg ? '/' + assetArg : '') + '?d=' + d.decision_id, class: 'mono id'}, d.decision_id), h('span', {class: 'explain'}, fmtTime(d.recorded_at))),
+      h('td', null, EVENT_JA[d.event_type] || d.event_type, h('span', {class: 'explain mono'}, d.event_id)), h('td', {class: 'num'}, String(d.totals.stop)), h('td', {class: 'num'}, String(d.totals.follow_up)), h('td', {class: 'num'}, String(d.totals.continue)),
+      h('td', null, d.safe_mode ? badge(controlReason(d.safe_mode), 'danger') : 'なし'), h('td', {class: 'mono small'}, short(d.record_hash)))), {testid: 'control-decisions', empty: 'まだ判断はありません。上のシナリオを市場へ送ると記録されます。', stack: true}),
+    one ? h('div', {class: 'decision-detail', 'data-testid': 'decision-detail'},
+      h('h3', null, one.decision_id + ' の内訳'),
+      h('p', {class: 'small muted'}, '方針 ' + one.decision.policy_version + ' ・ 解析 ' + one.decision.info_versions.analysis_method + '（' + one.decision.info_versions.engine_version + '、NaFT ' + String(one.decision.info_versions.naft_source_commit).slice(0, 12) + '）・ 全体停止は使いません（' + one.decision.global_halt_policy + '）'),
+      one.decision.assets.map(a => {
+        const ap = one.applied.find(x => x.asset_id === a.asset_id);
+        return h('div', {class: 'decision-asset ' + a.decision.toLowerCase(), 'data-asset-decision': a.asset_id + ':' + a.decision},
+          h('div', {class: 'decision-head'}, h('a', {href: '#/asset/' + a.asset_id}, a.asset_id), ' ', decisionBadge(a.decision), h('span', {class: 'muted small'}, ' ' + a.claim_id + ' ・ ' + a.reasons.map(controlReason).join('、'))),
+          ap && ap.path ? pathChain(ap.path) : null,
+          a.resume_conditions.length ? h('p', {class: 'small'}, (a.decision === 'FOLLOW_UP' ? '追跡を閉じる条件：' : '再開の条件：') + a.resume_conditions.map(c => RESUME_JA[c] || c).join('、')) : null,
+          ap && ap.effects ? h('p', {class: 'small'}, '実際に止めたもの：注文の取消 ' + ap.effects.cancelled_orders.length + '件、決済の保留 ' + ap.effects.held_settlements.length + '件、配分の保留 ' + ap.effects.frozen_allocations + '件、振込の保留 ' + ap.effects.held_payouts.length + '件、決済済みの約定への通知 ' + ap.effects.settled_trade_notices.length + '件'
+            + (ap.exposure_notices.length ? '、変更が届くまでの間の約定への通知 ' + ap.exposure_notices.length + '件' : '') + ' ・ エポック ' + ap.epoch_before + ' → ' + ap.epoch_after) : null,
+          ap && ap.decision === 'FOLLOW_UP' ? h('p', {class: 'small'}, '追跡の依頼 ' + ap.request_id + '（取引は止めません。証憑のエポックは ' + ap.epoch_after + ' のままで、出ている見積もりと注文はそのまま使えます）') : null);
+      }),
+      h('p', {class: 'explain'}, '記録のハッシュ ', h('span', {class: 'mono', 'data-testid': 'decision-hash'}, one.record_hash), ' ・ グラフ ' + one.graph.nodes + 'ノード、' + one.graph.edges + '辺（' + short(one.graph.digest) + '）' + (one.graph.problems.length ? ' ・ 検査で見つかった問題 ' + one.graph.problems.length + '件' : ''))) : null));
+  // 3. one asset: what a stop would touch now
+  const assetId = assetArg || (assets[0] && assets[0].asset_id);
+  const picker = h('select', {id: 'impact-asset', onchange: e => { location.hash = '#/impact/' + e.target.value; }}, assets.map(a => h('option', {value: a.asset_id, selected: a.asset_id === assetId}, a.asset_id + ' ' + a.title)));
+  const imp = assetId ? (await api('GET', '/api/v1/risk/assets/' + assetId + '/impact')).impact : null;
+  put(view, h('div', {class: 'card'}, h('h2', null, '3. 資産ごとの影響の範囲'), h('div', {class: 'toolbar'}, h('label', {class: 'field'}, '資産', picker)),
+    imp ? h('div', {'data-testid': 'asset-impact'},
+      h('p', null, statusBadge(imp.market_status), ' 証憑のエポック ' + imp.evidence_epoch + ' ・ 来歴のエポック ' + imp.provenance_epoch + ' ・ この画面は読み取りだけで、何も変えません。'),
+      h('h3', null, 'いまこの資産を止めると届くもの'),
+      h('ul', {class: 'touch-list'}, Object.entries(imp.would_touch).map(([k, v]) => h('li', null, (TOUCH_JA[k] || k) + '：' + v.length + '件'))),
+      h('p', {class: 'small muted'}, 'グラフ ' + imp.graph.nodes.length + 'ノード、' + imp.graph.edges.length + '辺 ・ ダイジェスト ' + short(imp.graph.digest) + (imp.graph.problems.length ? ' ・ 検査で見つかった問題：' + imp.graph.problems.map(p => p.code).join(', ') : ' ・ 検査で問題は見つかっていません')),
+      imp.decisions.length ? table(['判断', '結果', '理由', '経路'], imp.decisions.map(d => h('tr', null, h('td', {class: 'mono id'}, d.decision_id), h('td', null, decisionBadge(d.decision)), h('td', {class: 'small'}, d.reasons.map(controlReason).join('、')),
+        h('td', null, d.path ? pathChain(d.path) : '—'))), {stack: true}) : h('div', {class: 'empty'}, 'この資産についての判断はまだありません'),
+      imp.epoch_history.length ? h('details', null, h('summary', null, 'エポックの履歴'), h('ol', {class: 'small'}, imp.epoch_history.map(e => h('li', null, fmtTime(e.at) + ' ' + (e.kind || '') + ' ' + (e.epoch ?? '') + ' ' + (e.reason || ''))))) : null) : h('div', {class: 'empty'}, '資産がありません')));
+}
+
+// ------------------------------------------------------------------ P84: Market Research Console (measured results only)
+const ratePct = x => x === null || x === undefined ? '—' : (Math.round(x * 1000) / 10).toFixed(1) + '%';
+const msText = x => x === null || x === undefined ? '—' : x < 1 ? x.toFixed(3) + ' ms' : x < 100 ? x.toFixed(1) + ' ms' : num(String(Math.round(x))) + ' ms';
+const intText = x => x === null || x === undefined ? '—' : num(String(x));
+function rcScenarioName(x) {
+  const id = x.id;
+  if (x.group === 'ratio' || x.kind === 'ratio') return '変更率 ' + (x.ratio * 100) + '%（種類を混在' + (x.seed ? '・seed ' + x.seed : '') + '）';
+  const fam = x.family || id.replace(/^[GF]-/, '').replace(/-[0-9.]+$/, '');
+  return (FAMILY_JA[fam] || FAMILY_JA[id.split('-')[0]] || id) + (x.group === 'family' ? '（' + (x.ratio * 100) + '%）' : '');
+}
+async function renderResearch(view) {
+  put(view, h('h1', null, PAGE_JA.research), h('div', {class: 'notice info research-note'}, '市場とは別の研究用の画面です。表示するのは、このリポジトリで実行した比較実験の測定値だけです（合成データ）。推定値には「推定」と書きます。実際の圃場での効果、本番の処理能力、取引の実績ではありません。'));
+  const r = await api('GET', '/api/v1/research/continuum-summary');
+  if (!r.available) { put(view, h('div', {class: 'empty'}, '測定結果のファイル（reports/continuum/summary.json）がありません。scripts/research の実験を実行してください。')); return; }
+  const S = r.summary, sets = [];
+  for (const c of S.core || []) sets.push({key: 'core-' + c.n, label: 'NaFT Core 由来 ・ ' + c.n + '件のクレーム（市場の資産 ' + c.market_assets + '件）', kind: 'core', data: c});
+  for (const c of S.scale || []) sets.push({key: 'scale-' + c.structure + '-' + c.n, label: '市場単体の合成 ・ ' + (FAMILY_JA['STRUCT_' + c.structure] || c.structure) + ' ・ ' + num(String(c.n)) + '件', kind: 'scale', data: c});
+  const get = (k, d) => { try { return sessionStorage.getItem(k) || d; } catch { return d; } }, set = (k, v) => { try { sessionStorage.setItem(k, v); } catch {} };
+  const ds = sets.find(x => x.key === get('rc-set', '')) || sets.find(x => x.key === 'core-1000') || sets[0];
+  const scenarios = ds.data.scenarios.filter(x => x.kind !== 'fault');
+  const sc = scenarios.find(x => x.id === get('rc-scn', '')) || scenarios.find(x => x.id === (ds.kind === 'core' ? 'R-0.05-s1' : 'R-0.05')) || scenarios[0];
+  const method = ['A', 'B', 'C', 'D'].includes(get('rc-m', '')) ? get('rc-m', '') : 'D';
+  const setSel = h('select', {id: 'rc-set', onchange: e => { set('rc-set', e.target.value); render(); }}, sets.map(x => h('option', {value: x.key, selected: x.key === ds.key}, x.label)));
+  const scnSel = h('select', {id: 'rc-scenario', onchange: e => { set('rc-scn', e.target.value); render(); }}, scenarios.map(x => h('option', {value: x.id, selected: x.id === sc.id}, rcScenarioName(x) + ' ・ ' + x.id)));
+  // Uniform view of one method on the selected scenario.
+  const row = m => {
+    if (ds.kind === 'core') {
+      const v = sc.methods[m], t = sc.timing_ms, c = v.market;
+      const time = m === 'A' ? '0 ms（解析せずに止める）' : m === 'B' ? msText(t.B_window) + '（この間はすべて停止）' : m === 'C' ? msText(t.C_scoped) + (t.C_full.measured !== undefined ? '／P81 の呼び方 ' + msText(t.C_full.measured) : '／P81 の呼び方 推定 ' + msText(t.C_full.estimated)) : msText(t.D_analysis + t.D_market_decision);
+      return {stops: c.stops, need: c.tp + c.fn, fp: c.fp, fn: c.fn, follow: c.follow_ups, unrelated: c.unrelated_continuation_rate, frozen: v.frozen_notional_jpy, time, strictFn: v.market_strict.fn};
+    }
+    const v = sc.methods[m], c = v.confusion;
+    return {stops: c.stops, need: c.tp + c.fn, fp: c.fp, fn: c.fn, follow: c.follow_ups, unrelated: c.unrelated_continuation_rate, frozen: v.effects.frozen_notional_jpy,
+      time: m === 'A' ? '0 ms（解析せずに止める）' : 'p50 ' + msText(v.timing.p50_ms) + ' ・ p95 ' + msText(v.timing.p95_ms) + '（' + v.timing.n + '回）' + (m === 'B' ? '（この間はすべて停止）' : ''), payouts: v.effects.frozen_payouts_jpy};
+  };
+  const cur = row(method);
+  const tabs = h('div', {class: 'method-tabs', role: 'tablist', 'aria-label': '制御の方式'}, ['A', 'B', 'C', 'D'].map(m => h('button', {type: 'button', role: 'tab', 'aria-selected': m === method ? 'true' : 'false', class: 'method-tab' + (m === method ? ' active' : ''), 'data-method': m,
+    onclick: () => { set('rc-m', m); render(); }}, METHOD_JA[m][0])));
+  put(view, h('div', {class: 'card'}, h('h2', null, '同じシナリオで A〜D を切り替える'),
+    h('div', {class: 'toolbar'}, h('label', {class: 'field'}, 'データ', setSel), h('label', {class: 'field'}, 'シナリオ', scnSel)),
+    h('p', {class: 'small muted'}, '正解：' + Object.entries(sc.labels).map(([k, v]) => (TRUTH_JA[k] || k) + ' ' + intText(v) + '件').join('、') + ' ・ 変更 ' + intText(sc.changes) + '件'),
+    tabs,
+    h('div', {class: 'method-panel', role: 'tabpanel', 'data-testid': 'method-panel', 'data-method': method},
+      h('p', null, h('b', null, METHOD_JA[method][0]), '：' + METHOD_JA[method][1]),
+      h('div', {class: 'grid four'},
+        h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '止めた資産'), h('b', {'data-testid': 'rc-stops'}, intText(cur.stops)), h('span', {class: 'explain'}, '止める必要があったのは ' + intText(cur.need) + '件')),
+        h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '止めすぎ（不要な停止）'), h('b', {'data-testid': 'rc-fp'}, intText(cur.fp))),
+        h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '見逃し（止めるべきなのに継続）'), h('b', {'data-testid': 'rc-fn'}, intText(cur.fn))),
+        h('div', {class: 'card tight kpi'}, h('span', {class: 'muted small'}, '影響のない資産が取引を続けた割合'), h('b', null, ratePct(cur.unrelated)))),
+      h('p', {class: 'small'}, '判断までの時間：' + cur.time + ' ・ 止めた出品額（合成）：' + num(cur.frozen) + ' 円' + (cur.payouts ? ' ・ 止めた未払いの分配（合成）：' + num(cur.payouts) + ' 円' : '') + ' ・ 来歴の追跡（停止しない）：' + intText(cur.follow) + '件'
+        + (cur.strictFn !== undefined && cur.strictFn ? ' ・ 方法論の識別子の変更も止める基準（strict）では見逃し ' + cur.strictFn + '件' : ''))),
+    h('h3', null, '4方式の比較（同じシナリオ・同じ入力）'),
+    table(['方式', '止めた資産', '止めすぎ', '見逃し', '追跡', '影響のない資産の継続率', '止めた出品額（円）', '判断までの時間'], ['A', 'B', 'C', 'D'].map(m => { const x = row(m); return h('tr', {class: m === method ? 'selected' : null, 'data-compare': m},
+      h('td', null, METHOD_JA[m][0]), h('td', {class: 'num'}, intText(x.stops)), h('td', {class: 'num'}, intText(x.fp)), h('td', {class: 'num'}, intText(x.fn)), h('td', {class: 'num'}, intText(x.follow)), h('td', {class: 'num'}, ratePct(x.unrelated)), h('td', {class: 'num'}, num(x.frozen)), h('td', {class: 'small'}, x.time)); }),
+      {testid: 'method-compare', stack: true}),
+    h('p', {class: 'explain'}, 'B の最終的な判定は、正解と同じ全件の再計算なので、正確さは独立した結果ではありません。D は、人が判断した評価に結び付く来歴の変更も、判断を使い回さずに止めます。そのため、止める必要がある件数より多く止めることがあります。')));
+  // Where D did worse than another method: extracted from the whole summary, independent of the selection.
+  const worse = [];
+  for (const c of S.core || []) {
+    const m = c.scenarios.find(x => x.id === 'G-METHODOLOGY_V1_TO_V2');
+    if (m && m.methods.D.market_strict.fn) worse.push('NaFT Core 由来 ' + c.n + '件：方法論の識別子の変更も止める基準（strict）では、D は市場の資産 ' + m.methods.D.market_strict.fn + '件を見逃します（通常の基準では見逃し ' + m.methods.D.market.fn + '件）。D は、検証の結果が同じなら識別子の変更だけでは止めないためです。');
+    const full = c.scenarios.filter(x => x.group === 'ratio' && x.ratio === 1), slower = full.filter(x => x.timing_ms.D_analysis + x.timing_ms.D_market_decision > x.timing_ms.B_window);
+    if (slower.length) worse.push('NaFT Core 由来 ' + c.n + '件：変更率 100% の ' + full.length + 'シナリオのうち ' + slower.length + 'つで、D の判断時間が B の全件の再計算より長くなりました。');
+  }
+  const scaleFull = (S.scale || []).map(c => ({c, x: c.scenarios.find(x => x.id === 'R-1')})).filter(({x}) => x && x.methods.D.timing && x.methods.B.timing);
+  const slowerCells = scaleFull.filter(({x}) => x.methods.D.timing.p50_ms > x.methods.B.timing.p50_ms);
+  if (slowerCells.length) {
+    const top = slowerCells.slice().sort((a, b) => b.c.n - a.c.n || b.x.methods.D.timing.p50_ms / b.x.methods.B.timing.p50_ms - a.x.methods.D.timing.p50_ms / a.x.methods.B.timing.p50_ms)[0];
+    worse.push('市場単体の合成：変更率 100% では、' + scaleFull.length + 'セルのうち ' + slowerCells.length + 'セルで D の p50 が B より遅くなりました（例：' + (FAMILY_JA['STRUCT_' + top.c.structure] || top.c.structure) + ' ' + num(String(top.c.n)) + '件で D ' + msText(top.x.methods.D.timing.p50_ms) + '、B ' + msText(top.x.methods.B.timing.p50_ms) + '）。');
+  }
+  const faultMiss = (S.scale || []).flatMap(c => c.scenarios.filter(x => x.kind === 'fault' && x.methods.D_no_check).map(x => x.methods.D_no_check.confusion.fn)), maxMiss = Math.max(0, ...faultMiss);
+  if (maxMiss) worse.push('依存グラフの欠けを注入した実験：宣言された入力との照合を外すと、D は最大 ' + maxMiss + '件を見逃しました。照合がある状態では見逃しは 0件ですが、その分だけ止めすぎが増えます。');
+  const dOver = (S.scale || []).reduce((a, c) => a + c.scenarios.filter(x => x.kind !== 'fault' && x.methods.D && x.methods.D.confusion.fp > 0).length, 0);
+  if (dOver) worse.push('人が判断した評価に結び付く来歴の変更は、判断を使い回さずに止めるので、合成の ' + dOver + 'シナリオで D にも止めすぎが出ています。');
+  put(view, h('div', {class: 'card', 'data-testid': 'd-worse'}, h('h2', null, 'D が他の方式より不利だった測定'), h('p', {class: 'small muted'}, '測定結果のファイル全体から自動で取り出しています。選んでいるデータやシナリオには左右されません。'),
+    worse.length ? h('ul', {class: 'small'}, worse.map(w => h('li', null, w))) : h('div', {class: 'empty'}, '該当する測定はありません')));
+  // Fault injection (D only) and provenance of the numbers
+  const faults = ds.kind === 'scale' ? ds.data.scenarios.filter(x => x.kind === 'fault') : [];
+  if (faults.length) put(view, h('div', {class: 'card'}, h('h2', null, '依存グラフの欠けを注入したとき（D のみ）'),
+    h('p', {class: 'small muted'}, '逆引きの索引から辺を一定の割合で取り除き、宣言された入力との照合がある場合とない場合を比べます。照合がないと、止めるべき資産を見逃します。'),
+    table(['取り除いた割合', '照合', '止めた資産', '止めすぎ', '見逃し'], faults.flatMap(f => Object.entries(f.methods).map(([m, v]) => h('tr', null, h('td', {class: 'num'}, ratePct(f.drop_fraction)), h('td', null, m === 'D_declared_check' ? 'あり' : 'なし'),
+      h('td', {class: 'num'}, intText(v.confusion.stops)), h('td', {class: 'num'}, intText(v.confusion.fp)), h('td', {class: 'num'}, intText(v.confusion.fn))))), {testid: 'fault-table'})));
+  const src = ds.kind === 'core' ? S.sources.core : S.sources.scale;
+  put(view, h('div', {class: 'card'}, h('h2', null, '測定の条件'), h('dl', {class: 'kv'},
+    h('dt', null, 'ファイル'), h('dd', {class: 'mono small'}, src.file + ' ・ SHA-256 ' + short(src.sha256)),
+    ds.kind === 'core' ? [h('dt', null, 'NaFT Core'), h('dd', {class: 'mono small'}, src.naft_commit)] : null,
+    h('dt', null, '環境'), h('dd', {class: 'small'}, 'Node ' + src.environment.node + ' ・ ' + src.environment.cpus + ' CPU ・ ' + (src.environment.cpu_model || '') + ' ・ メモリ ' + num(String(src.environment.total_memory_mb)) + ' MB'),
+    h('dt', null, '繰り返し'), h('dd', {class: 'small'}, ds.kind === 'core' ? '各方式 ' + src.parameters.repeat + '回の中央値（ウォームアップ 1シナリオ）' : 'ウォームアップ ' + src.parameters.warmup + '回、測定 ' + src.parameters.runs + '回。測定の回数が少ないので、p95 と p99 は最大値に近く、裾の推定ではありません'),
+    h('dt', null, '失敗'), h('dd', {class: 'small'}, '記録された失敗 ' + src.failures + '件' + (src.gates ? ' ・ 正しさのゲート ' + src.gates.total + '件中 不合格 ' + src.gates.failed + '件' : '')))));
+}
+
 // ------------------------------------------------------------------ routing
-const ROUTES = {market: renderMarket, trade: renderTrade, asset: renderAsset, seller: renderSeller, portfolio: renderPortfolio, evidence: renderEvidence, risk: renderRisk, producer: renderProducer, coop: renderCoop};
+const ROUTES = {market: renderMarket, trade: renderTrade, asset: renderAsset, seller: renderSeller, portfolio: renderPortfolio, evidence: renderEvidence, risk: renderRisk, producer: renderProducer, coop: renderCoop,
+  impact: renderImpact, research: renderResearch};
 const TITLES = PAGE_JA;
 let navigated = false;
 async function render() {
-  const [, name = 'market', arg] = (location.hash || '#/market').split('/');
+  const [, rawName = 'market', rawArg] = (location.hash || '#/market').split('?')[0].split('/');
+  const name = rawName || 'market', arg = rawArg;
   const fn = ROUTES[name] || renderMarket;
   document.title = (TITLES[name] || TITLES.market) + (arg ? ' ' + decodeURIComponent(arg).slice(0, 20) : '') + ' — NaFT Market（研究用サンドボックス）';
   document.querySelectorAll('[data-nav]').forEach(a => { if (a.dataset.nav === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });

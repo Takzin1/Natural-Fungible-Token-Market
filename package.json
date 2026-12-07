@@ -6,7 +6,7 @@
   "description": "NaFT Market — evidence-backed environmental asset market sandbox with simulated stablecoin settlement (research only)",
   "scripts": {
     "test": "node scripts/run-tests.mjs",
-    "test:e2e": "node tests/e2e/market-web.e2e.mjs && node tests/e2e/p82-distribution.e2e.mjs",
+    "test:e2e": "node tests/e2e/market-web.e2e.mjs && node tests/e2e/p82-distribution.e2e.mjs && node tests/e2e/reviewer-demo.e2e.mjs",
     "start": "node apps/market-api/main.mjs",
     "start:memory": "node apps/market-api/main.mjs --memory",
     "demo": "node src/cli.mjs examples/synthetic-market.json",
@@ -20,7 +20,8 @@
     "bench:p82:quick": "node scripts/bench/p82-distribution-bench.mjs --quick",
     "research:core": "node scripts/research/core-abcd-experiment.mjs",
     "research:scale": "node --expose-gc scripts/research/scale-experiment.mjs",
-    "research:quick": "node scripts/research/scale-experiment.mjs --quick"
+    "research:quick": "node scripts/research/scale-experiment.mjs --quick",
+    "demo:reviewer": "node tests/e2e/reviewer-demo.e2e.mjs"
   },
   "engines": {
     "node": ">=20"
