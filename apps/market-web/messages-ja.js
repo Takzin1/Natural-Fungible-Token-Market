@@ -132,7 +132,37 @@ export const CAT_JA = {AGRI_CARBON: '農業由来カーボン', RICE_METHANE: '�
 
 /** Page names (navigation, headings and the browser tab title). */
 export const PAGE_JA = {market: 'マーケット', trade: '取引', asset: '資産の詳細', seller: '出品管理', portfolio: '保有と残高', evidence: '証憑を確認', risk: 'リスク管理と監査',
-  producer: '収益明細', coop: '分配の管理'};
+  producer: '収益明細', coop: '分配の管理', impact: '証憑の影響', research: '研究コンソール'};
+
+/** P83: per-asset decisions of the node-level control engine (codes unchanged in the API). */
+export const DECISION_JA = {STOP: '停止', FOLLOW_UP: '追跡（取引は続ける）', CONTINUE: '継続'};
+export const CONTROL_REASON_JA = {
+  EVIDENCE_REVOKED: '根拠の証憑が失効した', SEMANTIC_CHANGE: '検証の結果が変わった', PROVENANCE_ONLY: '来歴だけが変わった（検証の結果は同じ）',
+  NOT_REACHABLE_FROM_CHANGED_NODES: '変わった証憑から依存の経路がない', NO_OP: '変更の前後で内容が同じ',
+  EVENT_SEQUENCE_GAP: 'イベントの順番に抜けがある（安全側で停止）', INCOMPLETE_ANALYSIS: '解析が完全ではない（安全側で停止）', UNKNOWN_ANALYSIS_ENGINE: '知らない解析エンジン（安全側で停止）',
+  CLAIM_NOT_COVERED_BY_ANALYSIS: '解析の対象に入っていない（安全側で停止）', ANALYSIS_BASE_PACKAGE_MISMATCH: '解析の前提のパッケージが市場のものと違う（安全側で停止）',
+  UNKNOWN_CLASSIFICATION: '知らない分類（安全側で停止）', STATUS_CHANGED_ON_PROVENANCE_ROW: '来歴だけの変更なのに評価の状態が変わった（安全側で停止）',
+  HUMAN_DECISION_BINDING_STALE: '人の判断が古い評価に結び付いている（使い回さずに停止）'
+};
+export const RESUME_JA = {
+  SUCCESSOR_PACKAGE_LINKABLE: '検証済みの後継パッケージを結び付けられる', ASSET_EVIDENCE_ELIGIBLE: '資産の証憑が取引の条件を満たす', HUMAN_DECISION_RECORDED: '人の判断が記録されている',
+  DECISION_EPOCH_CURRENT: '判断が最新のエポックに対するものである', SOURCE_SEQUENCE_CONTIGUOUS: '変更イベントの順番が連続している'
+};
+export const NODE_TYPE_JA = {
+  NAFT_NODE: 'NaFT のノード', CLAIM: 'クレーム', EVIDENCE_PACKAGE: '証憑パッケージ', METHODOLOGY_VERSION: '方法論のバージョン', ENVIRONMENTAL_ASSET: '環境資産', ORDER: '注文', TRADE: '約定',
+  SETTLEMENT: '決済', DISTRIBUTION_RUN: '分配', ALLOCATION: '配分', PAYOUT: '振込', RETIREMENT: '償却', EVIDENCE: '証憑', FIELD: '圃場', ACTIVITY: '活動', EVIDENCE_PROVIDER: '証憑の提供者',
+  PARAMETER: 'パラメータ', DERIVED: '途中の計算'
+};
+export const TOUCH_JA = {open_orders: '未約定の注文', open_settlements: '未完了の決済', settled_settlements: '決済済みの約定（記録は変えずに通知）', unpaid_allocations: '未払いの配分',
+  holdable_payouts: '保留できる振込', payouts_in_flight: '送金済み・着金待ちの振込', paid_payouts: '支払済みの振込（記録は変えません）', retirements: '償却'};
+/** P84: the four control methods compared in the Research Console. */
+export const METHOD_JA = {
+  A: ['A 全体停止', '変更の知らせが来たら、すべての資産を止めます。人がすべてを確認するまで再開しません。'],
+  B: ['B 全件の再検証', 'すべての資産を止め、全件を計算し直してから、結果が同じものを再開します。計算の間はすべて止まります。'],
+  C: ['C クレーム単位（P81/P82）', '変更が触れたクレームを、内容が本当に変わったかどうかを見ずに止めます。'],
+  D: ['D ノード単位（P83）', '依存の経路をたどって計算し直し、検証の結果が変わった資産だけを止めます。来歴だけの変更は止めずに追跡します。']
+};
+export const TRUTH_JA = {NONE: '影響なし', PROVENANCE: '来歴だけ変わった', SEMANTIC: '止める必要がある', UNKNOWN: '判定できない'};
 
 /** P82: states of allocations, payouts, policies and runs (kept apart from STATUS_JA, whose SUPERSEDED means an evidence successor). */
 export const DIST_STATUS_JA = {

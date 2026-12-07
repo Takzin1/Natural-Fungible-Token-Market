@@ -2,7 +2,7 @@
  * Sandbox personas, tenants and seed data. Every seed step goes through the normal
  * command path, so it is authorised, validated, audited and journaled like user actions.
  */
-import {readFileSync} from 'node:fs';
+import {readFileSync, existsSync} from 'node:fs';
 import {readBundle, readPinsFile} from '../../adapters/naft-core/evidence-bundle.mjs';
 import {readNodeDeltaBundle} from '../../adapters/naft-core/node-delta.mjs';
 import {DEFAULT_SANDBOX_FEEDS} from '../../adapters/fx/assumption-fx.mjs';
@@ -45,6 +45,16 @@ export function loadNaftFixtures() {
   const seen = new Set(pins.map(p => p.package_hash));
   for (const p of readPinsFile(JSON.parse(readFileSync(new URL('fixtures/naft/node-delta-pins.synthetic.json', root), 'utf8')))) if (!seen.has(p.package_hash)) { seen.add(p.package_hash); pins.push(p); }
   return {bundle, pins, receipt, nodeDelta};
+}
+
+/**
+ * P84: measured A–D comparison summary (reports/continuum/summary.json, written by
+ * scripts/research/summarize-continuum.mjs). Read-only research data for the Research Console;
+ * null when the file is absent. The market never acts on it.
+ */
+export function loadResearchSummary() {
+  const url = new URL('reports/continuum/summary.json', root);
+  return existsSync(url) ? JSON.parse(readFileSync(url, 'utf8')) : null;
 }
 
 let counter = 0;

@@ -12,7 +12,7 @@ import {randomBytes} from 'node:crypto';
 import {MarketService} from '../../packages/market-core/market-service.mjs';
 import {FileJournal, MemoryJournal, writeSecretFile} from '../../packages/market-core/journal.mjs';
 import {createMarketApp} from './server.mjs';
-import {TENANTS, seedSandbox, loadNaftFixtures} from './sandbox-config.mjs';
+import {TENANTS, seedSandbox, loadNaftFixtures, loadResearchSummary} from './sandbox-config.mjs';
 
 const args = process.argv.slice(2), opt = (name, fallback) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : fallback; };
 const port = Number(opt('--port', '8790')), seed = opt('--seed', 'demo'), memory = args.includes('--memory'), dataDir = opt('--data-dir', '.nftm-data');
@@ -42,7 +42,7 @@ const recovery = journal.status().recovery;
 if (recovery && recovery.stale_lock) console.log('Recovered a stale journal lock left by pid ' + recovery.stale_lock.pid + ' (kept as ' + recovery.stale_lock.moved_to + ').');
 if (recovery && recovery.torn_tail) console.log('Quarantined a torn final journal line (' + recovery.torn_tail.bytes + ' bytes, never acknowledged) to ' + recovery.torn_tail.quarantined_to + '.');
 if (journal.count === 0 && seed !== 'none') seedSandbox(market, {level: seed, fixtures});
-const app = createMarketApp({market, bundle: fixtures.bundle, nodeDelta: fixtures.nodeDelta, internalSecret: secret});
+const app = createMarketApp({market, bundle: fixtures.bundle, nodeDelta: fixtures.nodeDelta, research: loadResearchSummary(), internalSecret: secret});
 app.server.listen(port, '127.0.0.1', () => {
   console.log(`NaFT Market research sandbox: http://127.0.0.1:${app.server.address().port}/  (journal: ${memory ? 'memory' : join(dataDir, 'journal.jsonl')}, ${journal.count} commands)`);
   console.log('Synthetic assets and simulated SIM-USDC / SIM-JPYC only. No real value, no certified credits, no chain transactions.');

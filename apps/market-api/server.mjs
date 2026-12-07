@@ -32,7 +32,7 @@ const SECURITY_HEADERS = {
 };
 const SANDBOX_HEADER = {'x-nftm-sandbox': 'research-sandbox; synthetic-assets; simulated-settlement; no-real-value'};
 
-export function createMarketApp({market, bundle, nodeDelta = null, internalSecret, clock = () => Date.now(), rateLimit = {capacity: 120, refill_per_sec: 40}, sessionTtlMs = 8 * 3600 * 1000, maxBodyBytes = 4 * 1024 * 1024} = {}) {
+export function createMarketApp({market, bundle, nodeDelta = null, research = null, internalSecret, clock = () => Date.now(), rateLimit = {capacity: 120, refill_per_sec: 40}, sessionTtlMs = 8 * 3600 * 1000, maxBodyBytes = 4 * 1024 * 1024} = {}) {
   ensure(typeof internalSecret === 'string' && internalSecret.length >= 32, 'INTERNAL_EVENT_SECRET_NOT_CONFIGURED', 500);
   const sessions = new Map(), buckets = new Map(), openapi = buildOpenApi();
   const staticFiles = new Map(readdirSync(WEB_DIR).filter(f => MIME[extname(f)]).map(f => ['/' + f, join(WEB_DIR, f)]));
@@ -169,6 +169,8 @@ export function createMarketApp({market, bundle, nodeDelta = null, internalSecre
       scenarios: nodeDelta ? nodeDelta.scenarios.map(s => ({scenario_id: s.scenario_id, family: s.family, description: s.description, event_type: s.event.type, relayed: market.s.events.has(s.event.event_id),
         node_level: s.event.analysis.claims.map(r => ({claim_id: r.claim_id, classification: r.classification})), claim_level: s.claim_level.rows, ground_truth: s.ground_truth.labels})) : []}),
     'POST /api/v1/admin/naft/relay-node-delta': (ctx, body) => ({result: relayNodeDelta(body.scenario_id, ctx.auth.actor.user_id)}),
+    'GET /api/v1/research/continuum-summary': () => ({available: !!research, measured_only: true,
+      boundary: 'Measured results of the P84 comparison on synthetic data. Not field efficacy, not production throughput, not used by the market.', summary: research}),
     'GET /api/v1/settlement/rails': () => ({rails: Object.values(RAILS), default_rail_by_currency: DEFAULT_RAIL, error_classes: RAIL_ERROR_CLASSES,
       note: 'All rails are simulations inside the internal ledger. No bank connection, no Zengin message, no chain, no wallet. Cutoff and value-date rules are research assumptions.'}),
     'GET /api/v1/settlement/calendar': ctx => calendarView(DEFAULT_CALENDAR, {from: /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('from') || '') ? ctx.query.get('from') : localParts(DEFAULT_CALENDAR, clock()).date,

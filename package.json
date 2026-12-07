@@ -17,7 +17,10 @@
     "openapi": "node scripts/write-openapi.mjs",
     "lint:ja": "node scripts/lint-ja.mjs",
     "bench:p82": "node scripts/bench/p82-distribution-bench.mjs --runs 5",
-    "bench:p82:quick": "node scripts/bench/p82-distribution-bench.mjs --quick"
+    "bench:p82:quick": "node scripts/bench/p82-distribution-bench.mjs --quick",
+    "research:core": "node scripts/research/core-abcd-experiment.mjs",
+    "research:scale": "node --expose-gc scripts/research/scale-experiment.mjs",
+    "research:quick": "node scripts/research/scale-experiment.mjs --quick"
   },
   "engines": {
     "node": ">=20"

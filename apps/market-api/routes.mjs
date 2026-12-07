@@ -95,6 +95,7 @@ export const ROUTES = Object.freeze([
   R('GET', '/api/v1/admin/naft/node-delta-scenarios', {auth: 'user', roles: ['MARKET_ADMIN', 'RISK_OFFICER'], summary: 'Node-level change scenarios in the loaded NaFT node-delta bundle, with claim-level and ground-truth labels', tag: 'Admin'}),
   R('POST', '/api/v1/admin/naft/relay-node-delta', {auth: 'user', roles: ['MARKET_ADMIN'], summary: 'Relay one node-level scenario through the signed internal path', tag: 'Admin',
     body: {type: 'object', required: ['scenario_id'], properties: {scenario_id: {type: 'string', maxLength: 60}}}}),
+  R('GET', '/api/v1/research/continuum-summary', {auth: 'public', summary: 'Research Console: measured A–D comparison results (synthetic data, read-only; the market never acts on them)', tag: 'Research'}),
   R('GET', '/api/v1/admin/invariants', {auth: 'user', roles: ['MARKET_ADMIN', 'RISK_OFFICER'], summary: 'Ledger conservation, supply and audit chain check', tag: 'Admin'}),
   R('GET', '/api/v1/openapi.json', {auth: 'public', summary: 'This API description', tag: 'Meta'}),
   R('GET', '/api/v1/health', {auth: 'public', summary: 'Liveness', tag: 'Meta'})
