@@ -1,11 +1,54 @@
-# Test Report（P81〜P82）
+# Test Report（P81〜P84）
 
 | 項目 | 内容 |
 | --- | --- |
 | 読み手 | 品質の根拠を確かめるエンジニア、審査員 |
 | 目的 | 実行したテストと結果、テストで見つけて直した不具合、確かめていないことを示す |
 | 参照するコード | `tests/`、`scripts/run-tests.mjs`、`.github/workflows/ci.yml` |
-| 検証の範囲 | P82 の節は 2026-12-01 の実行結果です。「結果」以降の節は P81 の時点（2026-11-30）の記録で、P81.5 では画面の文言を変えたため、E2E の期待値を更新し、全件を再実行しました |
+| 検証の範囲 | P83、P84 の節は 2026-12-07 の実行結果です。P82 の節は 2026-12-01 の実行結果です。「結果」以降の節は P81 の時点（2026-11-30）の記録で、P81.5 では画面の文言を変えたため、E2E の期待値を更新し、全件を再実行しました |
+
+## P83、P84（2026-12-07）
+
+| | P82（`2ffb052`） | P83、P84（このブランチ） |
+| --- | ---: | ---: |
+| `npm test`（node:test のテストケース） | 117 passed | 170 passed / 0 failed |
+| ブラウザの E2E（`npm run test:e2e`） | P81 の 16 steps と P82 の 13 steps | P81 の 16 steps、P82 の 13 steps、審査員向けのデモの 7 checks（5つの場面、375px の幅、ブラウザのエラーと不変条件）がすべて成功 |
+| P84 の Python オラクル | — | 正解のラベルが JavaScript の正解とエンジンの判定に一致し、実験の混同行列を数え直して一致 |
+| ベンチマークの正しさの検査 | `bench:quick` と `bench:p82:quick` 合格 | 同じく合格（`bench:quick` は NaFT の `28c5edc` の作業ツリーを `--naft` で渡した） |
+| TLA+ の速い検査（`npm run formal`） | — | 22件がすべて期待どおり |
+| 研究の実験の小さい規模 | — | A〜D の比較（`--quick`）で失敗0件、`research:quick` で212の検査に合格、`research:external` の結果がコミットしたファイルと一致 |
+| `npm run demo` / `demo:connected` | 成功 | 成功 |
+| OpenAPI の文書の差分 | なし | なし（再生成した文書と一致） |
+
+| Node.js | ローカル（このマシン） |
+| --- | --- |
+| 20.20.2 | `npm test` 170/170 |
+| 22.23.4 | `npm test` 170/170、E2E 16/16、13/13、7/7、`bench:quick`、`bench:p82:quick`、デモ、OpenAPI の差分、TLA+ の速い検査、研究の実験の小さい規模 |
+| 24.22.3 | `npm test` 170/170 |
+
+すべての検査（23件）と大きな規模の実験は、手で起動するワークフロー（`research-full.yml`）で実行します。2026-12-07 にローカルで実行した結果は [P84_RESEARCH_REPORT](P84_RESEARCH_REPORT.md) にあります。
+
+追加したテストは次の53件です。
+
+| ファイル | 件数 | 内容 |
+| --- | ---: | --- |
+| `tests/unit/evidence-graph-control.test.mjs` | 6 | グラフの逆引きと最短の経路、グラフの検証、ハッシュ、制御エンジンの判断、来歴だけの変更から止める判断への引き上げ、不正なイベントの拒否 |
+| `tests/unit/incremental-engine.test.mjs` | 9 | 差分の評価（値の吸収、失効、規則の変更）、キャッシュのキー、宣言した入力の照合、知らない変更の扱い、グラフの構築の拒否、B と D と正解の一致、最悪の場合 |
+| `tests/unit/external-settlement-sim.test.mjs` | 11 | 確定を待つ方針、再編成、確定のあとの取り消し、停止中の資産の支払、確認の数による方針の誤った記帳の報告、不正な入力、シードの再現性、ネットワークと鍵のコードがないこと |
+| `tests/integration/evidence-control.test.mjs` | 14 | 場面ごとの判断、来歴だけの変更、安全側の条件、エポックの照合、保留した決済の解除、判断の記録の再現 |
+| `tests/integration/node-delta-http.test.mjs` | 1 | ノード単位のイベントは HMAC の署名とループバックだけ。中継、判断の記録、影響の画面は職員だけ |
+| `tests/integration/snapshot-recovery.test.mjs` | 6 | スナップショットと残りの再生、改ざんの注入、読めないものや古いものの扱い、確認と使用のあいだの差し替え、チェックポイントのコマンド、エンコードの範囲 |
+| `tests/security/signed-transport.test.mjs` | 4 | 署名の検証、署名なしのイベントへの格下げの防止、鍵の交代と失効、鍵のルートの権限 |
+| `tests/research/continuum-oracle.test.mjs` | 2 | Python のオラクルによる正解の作り直しと、混同行列の数え直し |
+
+既存の 117 件はすべて成功しました。既存のテストのファイルで変えたのは次の4つで、テストを外したり、条件を緩めたりはしていません。
+
+- `tests/helpers.mjs`：ノード単位のイベントを作る関数を足した。
+- `tests/http-helpers.mjs`：テスト用のサーバーに、ノード単位のイベント、研究の要約、署名の鍵を渡せるようにした。
+- `tests/integration/api.test.mjs`：プロセスだけが記録するチェックポイントのコマンド（`RECORD_CHECKPOINT`）を、HTTP で呼べるコマンドの一覧の対象から外し、HTTP のルートがないことを確かめる検査を足した。
+- `tests/security/authz-boundaries.test.mjs`：判断の記録の ID と、状態の指紋にエポックと判断の記録を加えた。全ルートと全利用者の組み合わせはルートの表から作るため、P83 のルートも対象に入っている。
+
+P83 で見つけて直した問題は [P83_IMPLEMENTATION_REPORT](P83_IMPLEMENTATION_REPORT.md) の6章にあります。
 
 ## P82（2026-12-01）
 
