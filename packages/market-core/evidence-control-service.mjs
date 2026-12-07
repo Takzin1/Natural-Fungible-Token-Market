@@ -4,7 +4,8 @@
  * Installed on MarketService.prototype; every state change runs inside MarketService.execute.
  *
  *   INGEST_NODE_DELTA_EVENT (internal event source only)
- *     validate -> dedupe -> sequence bookkeeping -> pure decision (evidence-control-engine)
+ *     validate -> Ed25519 signature (required once a key for the purpose is registered) -> dedupe
+ *     -> sequence bookkeeping -> pure decision (evidence-control-engine)
  *     -> STOP: the existing suspendAsset path (cancel orders, hold settlements, freeze distributions)
  *     -> FOLLOW_UP: a non-suspending provenance follow-up request
  *     -> CONTINUE: nothing
@@ -21,11 +22,12 @@ import {makeId, isId} from '../shared/ids.mjs';
 import {sequenceDecision} from '../risk-engine/risk.mjs';
 import {validateNodeDeltaEvent, decideNodeDelta, CONTROL_POLICY} from '../evidence-control-engine/control.mjs';
 import {buildMarketGraph, stopPreview} from '../evidence-graph/market-graph.mjs';
+import {verifySignedBody, prepareKeyRecord, keyView, NODE_DELTA_PURPOSE, PURPOSES} from '../evidence-gateway/signed-transport.mjs';
 
 const iso = ms => new Date(ms).toISOString();
 const HISTORY_KEEP = 50;
 
-export function evidenceControlState() { return {epochs: new Map(), controlDecisions: new Map()}; }
+export function evidenceControlState() { return {epochs: new Map(), controlDecisions: new Map(), signingKeys: new Map()}; }
 export const EVIDENCE_CONTROL_COUNTERS = Object.freeze({control_decision: 0});
 
 export const evidenceControlMethods = {
@@ -47,10 +49,19 @@ export const evidenceControlMethods = {
 
   // ------------------------------------------------------------------ node-level events (method D)
   ingestNodeDeltaEvent(tx, actor, p, now) {
-    const body = validateNodeDeltaEvent(p.body);
+    const {evidence_signature: sig, ...body} = validateNodeDeltaEvent(p.body);
+    // Once a key is registered for node-delta events, every event must carry a valid signature. An event
+    // without one is refused (no downgrade), and so is a signature that cannot be checked.
+    const keys = [...this.s.signingKeys.values()], required = keys.some(k => k.purpose === NODE_DELTA_PURPOSE);
+    let signature = null;
+    if (sig || required) {
+      const v = verifySignedBody(sig, body, keys, {purpose: NODE_DELTA_PURPOSE, now});
+      if (!v.ok) fail(sig ? v.code : 'EVIDENCE_SIGNATURE_REQUIRED', 401);
+      signature = Object.freeze({key_id: v.key_id, body_hash: v.body_hash, signed_at_ms: sig.signed_at_ms});
+    }
     const known = this.s.events.get(body.event_id);
     if (known) {
-      // Same id with different content is not a duplicate delivery: refuse it.
+      // Same id with different content is not a duplicate delivery: refuse it. (A re-signed resend is a duplicate.)
       ensure(known.body_hash === undefined || known.body_hash === hashObject(Object.assign({}, body, {sequence: null})), 'EVENT_ID_REUSED_WITH_DIFFERENT_CONTENT', 409);
       return {subject: body.event_id, status: 'DUPLICATE_EVENT_IGNORED', original: known.summary, audit_summary: {duplicate: true}};
     }
@@ -84,38 +95,47 @@ export const evidenceControlMethods = {
         }
         const before = {orders: summary.cancelled_orders.length, settlements: summary.held_settlements.length, notices: summary.risk_notices.length, frozen: summary.frozen_distributions.length};
         this.suspendAsset(tx, {asset_id: d.asset_id, classification: d.classification === 'UNTOUCHED' ? 'SEMANTIC_CHANGE' : d.classification, requires_human: true,
-          successor_package_hash: d.successor_package_hash, target_methodology_key: null, safe_mode: decision.safe_mode, control_reasons: d.reasons}, shim, now, summary, seq);
+          successor_package_hash: d.successor_package_hash, target_methodology_key: null, safe_mode: decision.safe_mode, control_reasons: d.reasons.slice()}, shim, now, summary, seq);
         const frozen = summary.frozen_distributions.slice(before.frozen);
         const effects = {cancelled_orders: summary.cancelled_orders.slice(before.orders), held_settlements: summary.held_settlements.slice(before.settlements),
           frozen_allocations: frozen.reduce((n, f) => n + f.allocations, 0), held_payouts: frozen.flatMap(f => f.held_payouts), payouts_in_flight: frozen.flatMap(f => f.payouts_in_flight),
           settled_trade_notices: summary.risk_notices.slice(before.notices)};
         const exposure = this.exposureNotices(tx, d.asset_id, occurredMs, now, body.event_id);
         summary.exposure_notices.push(...exposure);
-        applied.push({asset_id: d.asset_id, decision: 'STOP', reasons: d.reasons, epoch_before: epochBefore, epoch_after: this.epochOf(d.asset_id),
+        applied.push({asset_id: d.asset_id, decision: 'STOP', reasons: d.reasons.slice(), epoch_before: epochBefore, epoch_after: this.epochOf(d.asset_id),
           expected: preview.objects, effects, exposure_notices: exposure, path: this.explainPath(graph, d)});
       } else if (d.decision === 'FOLLOW_UP') {
         const req = this.openFollowUp(tx, asset, d, body, now);
         tx.update(this.s.evidence, asset.evidence.package_hash, {provenance_follow_up: {event_id: body.event_id, request_id: req, at: iso(now)}});
         this.bumpEpoch(tx, d.asset_id, 'PROVENANCE', 'FOLLOW_UP:' + body.event_id, now);
         summary.follow_up_assets.push(d.asset_id); summary.reverification_requests.push(req);
-        applied.push({asset_id: d.asset_id, decision: 'FOLLOW_UP', reasons: d.reasons, request_id: req, epoch_before: epochBefore, epoch_after: this.epochOf(d.asset_id), path: this.explainPath(graph, d)});
+        applied.push({asset_id: d.asset_id, decision: 'FOLLOW_UP', reasons: d.reasons.slice(), request_id: req, epoch_before: epochBefore, epoch_after: this.epochOf(d.asset_id), path: this.explainPath(graph, d)});
       } else summary.continued_assets.push(d.asset_id);
     }
     const id = makeId('control_decision_id', this.next(tx, 'control_decision'));
     const record = {decision_id: id, recorded_at: iso(now), received_at: iso(now), occurred_at: body.occurred_at || null, decision: Object.assign({}, decision, {assets: decision.assets.map(d => ({
       asset_id: d.asset_id, claim_id: d.claim_id, decision: d.decision, reasons: d.reasons, classification: d.classification, requires_human: d.requires_human, successor_package_hash: d.successor_package_hash,
       resume_conditions: d.resume_conditions, changed_leaves: d.changed_leaves.slice(0, 20)}))}), applied, graph: {nodes: graph.size, edges: graph.edgeCount, digest: graph.digest(), problems: graphCheck.problems.slice(0, 20)},
-      continued_count: summary.continued_assets.length};
+      continued_count: summary.continued_assets.length, transport_signature: signature};
     record.record_hash = hashObject(record);
     tx.put(this.s.controlDecisions, id, record);
     const alertId = this.alert(tx, now, {kind: 'NODE_DELTA_EVENT', severity: decision.safe_mode ? 'HIGH' : summary.affected_assets.length ? 'MEDIUM' : 'INFO', event_id: body.event_id, event_type: body.type,
       message: body.reason, affected_assets: summary.affected_assets.slice(), follow_up_assets: summary.follow_up_assets.slice(), safe_mode: decision.safe_mode, decision_id: id});
-    summary.alert_id = alertId; summary.decision_id = id; summary.decision_hash = record.record_hash;
+    summary.alert_id = alertId; summary.decision_id = id; summary.decision_hash = record.record_hash; summary.signature = signature;
     tx.put(this.s.events, body.event_id, {event_id: body.event_id, source: body.source, sequence: body.sequence, type: body.type, received_at: iso(now), body_hash: hashObject(Object.assign({}, body, {sequence: null})), summary});
     summary.progressed_reverifications = this.progressAllReverifications(tx, now);
     return Object.assign({subject: body.event_id, status: 'APPLIED'}, summary, {audit_summary: {type: body.type, method: 'NODE_LEVEL_D', stop: summary.affected_assets.length, follow_up: summary.follow_up_assets.length,
       continued: summary.continued_assets.length, safe_mode: decision.safe_mode, decision_id: id, decision_hash: record.record_hash}});
   },
+  changeKeyStatus(tx, p, now, status) {
+    const k = this.s.signingKeys.get(p.key_id);
+    ensure(k, 'SIGNING_KEY_NOT_FOUND', 404);
+    ensure(k.status !== 'REVOKED' && k.status !== status, 'SIGNING_KEY_STATUS_FINAL', 409);
+    const next = Object.freeze(Object.assign({}, k, {status, status_reason: p.reason}, status === 'RETIRED' ? {retired_at_ms: now} : {revoked_at_ms: now}));
+    tx.put(this.s.signingKeys, k.key_id, next);
+    return {subject: k.key_id, key: keyView(next), audit_summary: {key_id: k.key_id, status}};
+  },
+  signingKeys() { return [...this.s.signingKeys.values()].map(keyView); },
   /** Dependency path for one asset: NaFT nodes (from the event) -> claim -> package -> asset. */
   explainPath(graph, d) {
     const leaf = d.naft_paths.length ? 'naft:' + d.naft_paths[0][0] : 'claim:' + d.claim_id;
@@ -174,7 +194,24 @@ export const evidenceControlMethods = {
   hasSuspendingRequest(assetId) { return [...this.s.reverifications.values()].some(r => r.asset_id === assetId && r.status === 'OPEN' && r.suspending !== false); }
 };
 
+const keyIdSchema = {type: 'string', pattern: '^ed25519-[0-9a-f]{24}$'}, reasonSchema = {type: 'string', minLength: 10, maxLength: 1000};
 export const EVIDENCE_CONTROL_COMMANDS = {
+  // Public keys only. The request carries a proof of possession made with the private key, which never leaves the signer.
+  REGISTER_SIGNING_KEY: {roles: ['MARKET_ADMIN'], schema: {type: 'object', required: ['public_key', 'purpose', 'valid_from_ms', 'proof'], properties: {
+    public_key: {type: 'string', pattern: '^[A-Za-z0-9_-]{43}$'}, purpose: {type: 'string', enum: PURPOSES}, valid_from_ms: {type: 'integer', minimum: 0, maximum: 1e15},
+    valid_until_ms: {type: 'integer', nullable: true, minimum: 0, maximum: 1e15}, proof: {type: 'string', pattern: '^[A-Za-z0-9_-]{86}$'}}},
+    run(tx, actor, p, now) {
+      const rec = prepareKeyRecord(p, {now, registeredBy: actor.user_id});
+      ensure(!this.s.signingKeys.has(rec.key_id), 'SIGNING_KEY_ALREADY_REGISTERED', 409);
+      tx.put(this.s.signingKeys, rec.key_id, rec);
+      return {subject: rec.key_id, key: keyView(rec), audit_summary: {key_id: rec.key_id, purpose: rec.purpose}};
+    }},
+  // Rotation: a retired key still verifies what it signed before retirement, nothing signed after.
+  RETIRE_SIGNING_KEY: {roles: ['MARKET_ADMIN'], schema: {type: 'object', required: ['key_id', 'reason'], properties: {key_id: keyIdSchema, reason: reasonSchema}},
+    run(tx, actor, p, now) { return this.changeKeyStatus(tx, p, now, 'RETIRED'); }},
+  // Revocation (suspected compromise): nothing signed with the key is accepted any more, whatever its signing time.
+  REVOKE_SIGNING_KEY: {roles: ['MARKET_ADMIN', 'RISK_OFFICER'], schema: {type: 'object', required: ['key_id', 'reason'], properties: {key_id: keyIdSchema, reason: reasonSchema}},
+    run(tx, actor, p, now) { return this.changeKeyStatus(tx, p, now, 'REVOKED'); }},
   INGEST_NODE_DELTA_EVENT: {roles: ['INTERNAL_EVENT_SOURCE'], schema: {type: 'object', required: ['body'], properties: {body: {type: 'object', additionalProperties: true}}},
     run(tx, actor, p, now) { return this.ingestNodeDeltaEvent(tx, actor, p, now); }}
 };

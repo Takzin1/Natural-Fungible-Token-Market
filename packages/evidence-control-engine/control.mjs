@@ -19,6 +19,7 @@
 import {validate} from '../shared/schema.mjs';
 import {hashObject} from '../shared/canonical.mjs';
 import {fail} from '../shared/errors.mjs';
+import {SIGNATURE_FIELD_SCHEMA} from '../evidence-gateway/signed-transport.mjs';
 
 export const NODE_DELTA_SCHEMA_ID = 'naft-node-delta-event/1';
 export const CONTROL_POLICY = Object.freeze({
@@ -40,6 +41,7 @@ export const NODE_DELTA_EVENT_SCHEMA = {type: 'object', required: ['schema', 'ev
   reason: {type: 'string', minLength: 1, maxLength: 300},
   occurred_at: {type: 'string', maxLength: 40},
   change: {type: 'object', additionalProperties: true},
+  evidence_signature: SIGNATURE_FIELD_SCHEMA,
   analysis: {type: 'object', required: ['method', 'engine_version', 'source_commit', 'complete', 'covered_claim_ids', 'claims'], properties: {
     method: {type: 'string', enum: ['eiApplyChange']}, engine_version: {type: 'string', maxLength: 60}, source_commit: {type: 'string', pattern: '^[0-9a-f]{40}$'},
     change_hashes: {type: 'array', maxItems: 100, items: hex}, complete: {type: 'boolean'}, untouched_policy: {type: 'string', maxLength: 80}, semantics: {type: 'string', maxLength: 120},

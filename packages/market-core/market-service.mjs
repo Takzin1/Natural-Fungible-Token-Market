@@ -12,7 +12,8 @@
  * P83 adds node-level evidence control and evidence epochs (evidence-control-service.mjs).
  */
 import {Tx} from './transaction.mjs';
-import {MemoryJournal} from './journal.mjs';
+import {MemoryJournal, JOURNAL_GENESIS} from './journal.mjs';
+import {encodeState, decodeState, stateHash, snapshotRefusal, SNAPSHOT_SCHEMA} from './snapshot.mjs';
 import {MarketError, fail, ensure} from '../shared/errors.mjs';
 import {hashObject, assertJsonSafe, sha256Hex} from '../shared/canonical.mjs';
 import {makeId, isId} from '../shared/ids.mjs';
@@ -31,7 +32,9 @@ import {validateEventBody, sequenceDecision, resolveImpact} from '../risk-engine
 import {distributionState, DISTRIBUTION_COUNTERS, distributionMethods, DISTRIBUTION_COMMANDS} from './distribution-service.mjs';
 import {evidenceControlState, EVIDENCE_CONTROL_COUNTERS, evidenceControlMethods, EVIDENCE_CONTROL_COMMANDS} from './evidence-control-service.mjs';
 
-export const ROLES = Object.freeze(['TRADER', 'SELLER', 'RISK_OFFICER', 'MARKET_ADMIN', 'INTERNAL_EVENT_SOURCE', 'COOP_ADMIN', 'PRODUCER']);
+export const ROLES = Object.freeze(['TRADER', 'SELLER', 'RISK_OFFICER', 'MARKET_ADMIN', 'INTERNAL_EVENT_SOURCE', 'COOP_ADMIN', 'PRODUCER', 'SYSTEM_CHECKPOINT']);
+/** The process itself, recording a checkpoint. No persona, session or HTTP route carries this role. */
+export const CHECKPOINT_ACTOR = Object.freeze({user_id: 'system:checkpoint', tenant_id: 'SYSTEM', roles: Object.freeze(['SYSTEM_CHECKPOINT'])});
 export const MARKET_DEFAULTS = Object.freeze({buyer_fee_bps: 30, seller_fee_bps: 30, quote_ttl_ms: PRICING_DEFAULTS.quote_ttl_ms, field_ref_key: 'nftm-sandbox-field-pseudonymisation', source_max_silence_ms: null});
 const SANDBOX = 'Research sandbox. Synthetic assets and simulated settlement units only; no real value, no certified credit, no chain transaction.';
 
@@ -51,13 +54,21 @@ export class MarketService {
    * @param options.tenants      [{tenant_id, display_name}]
    * @param options.settlementMode only 'SIMULATED' can settle
    */
-  constructor({clock = () => Date.now(), journal = new MemoryJournal(), tenants = [], config = {}, settlementMode = 'SIMULATED'} = {}) {
+  constructor({clock = () => Date.now(), journal = new MemoryJournal(), tenants = [], config = {}, settlementMode = 'SIMULATED', snapshots = null} = {}) {
     this.clock = clock;
     this.config = Object.freeze(Object.assign({}, MARKET_DEFAULTS, config));
     this.settlement = assertMarketCanSettleWith(createSettlementAdapter(settlementMode));
     this.tenants = new Map(tenants.map(t => [t.tenant_id, Object.freeze(Object.assign({}, t))]));
     this.journal = journal;
-    this.s = {
+    this.snapshots = snapshots;
+    this.s = this.initialState();
+    this.replaying = false;
+    this.recovery = {mode: 'EMPTY', snapshot: null, replayed: 0, refused: []};
+    const records = journal.read();
+    if (records.length) this.recover(records);
+  }
+  initialState() {
+    return {
       counters: Object.assign({asset: 0, listing: 0, order: 0, trade: 0, settlement: 0, retirement: 0, quote: 0, reverification: 0, alert: 0, orderSeq: 0}, DISTRIBUTION_COUNTERS, EVIDENCE_CONTROL_COUNTERS),
       assets: new Map(), orders: new Map(), books: new Map(), trades: new Map(), settlements: new Map(), retirements: new Map(), quotes: new Map(),
       serialIndex: new Map(), claimIndex: new Map(),   // registry indexes: serial -> asset, claim key -> latest asset
@@ -67,9 +78,45 @@ export class MarketService {
       ...distributionState(),
       ...evidenceControlState()
     };
-    this.replaying = false;
-    const records = journal.read();
-    if (records.length) this.replay(records);
+  }
+  /**
+   * Start from the newest snapshot that passes every check (see snapshot.mjs), then replay the
+   * journal after it. A refused snapshot, or a tail that does not replay to the recorded results,
+   * falls back to the next older snapshot and finally to a full replay from the first line.
+   */
+  recover(records) {
+    const refused = [];
+    for (const name of this.snapshots ? this.snapshots.list() : []) {
+      let snap;
+      try { snap = this.snapshots.read(name); } catch { refused.push({snapshot: name, code: 'SNAPSHOT_UNREADABLE'}); continue; }
+      const code = snapshotRefusal(snap, records, JOURNAL_GENESIS);
+      if (code) { refused.push({snapshot: name, code}); continue; }
+      try {
+        this.s = decodeState(snap.state);
+        this.replay(records.slice(snap.journal_seq));
+        this.recovery = {mode: 'SNAPSHOT', snapshot: name, snapshot_seq: snap.journal_seq, replayed: records.length - snap.journal_seq, refused};
+        return;
+      } catch (error) {
+        if (!(error instanceof MarketError)) throw error;
+        refused.push({snapshot: name, code: 'SNAPSHOT_TAIL_' + error.code.split(':')[0]});
+        this.s = this.initialState();
+      }
+    }
+    this.replay(records);
+    this.recovery = {mode: 'FULL_REPLAY', snapshot: null, replayed: records.length, refused};
+  }
+  /**
+   * Record a checkpoint: the hash of the current state goes into the journal (RECORD_CHECKPOINT, which
+   * re-checks the hash whenever it is replayed), and the encoded state is written to the snapshot store.
+   * Returns the snapshot's metadata. Not available while replaying.
+   */
+  checkpoint() {
+    ensure(!this.replaying, 'CHECKPOINT_DURING_REPLAY', 409);
+    const state = encodeState(this.s), hash = hashObject(state), seq = this.journal.count, head = this.journal.head;
+    this.execute(CHECKPOINT_ACTOR, {type: 'RECORD_CHECKPOINT', payload: {state_hash: hash, after_seq: seq}, idempotency_key: 'checkpoint-' + String(seq + 1).padStart(10, '0')});
+    const snap = {schema: SNAPSHOT_SCHEMA, journal_seq: seq, journal_head: head, state_hash: hash, state};
+    const name = this.snapshots ? this.snapshots.write(snap) : null;
+    return {snapshot: name, journal_seq: seq, journal_head: head, state_hash: hash, snapshot_value: this.snapshots ? undefined : snap};
   }
 
   // ---------------------------------------------------------------- command execution
@@ -120,7 +167,8 @@ export class MarketService {
   journalActor(actor) { return {user_id: actor.user_id, tenant_id: actor.tenant_id, roles: actor.roles.slice().sort()}; }
   assertActor(actor) {
     ensure(actor && typeof actor.user_id === 'string' && typeof actor.tenant_id === 'string' && Array.isArray(actor.roles) && actor.roles.every(r => ROLES.includes(r)), 'UNAUTHENTICATED', 401);
-    if (!actor.roles.includes('INTERNAL_EVENT_SOURCE')) ensure(this.tenants.has(actor.tenant_id), 'UNKNOWN_TENANT', 403);
+    if (actor.roles.includes('SYSTEM_CHECKPOINT')) ensure(actor.user_id === CHECKPOINT_ACTOR.user_id && actor.tenant_id === 'SYSTEM' && actor.roles.length === 1, 'UNAUTHENTICATED', 401);
+    else if (!actor.roles.includes('INTERNAL_EVENT_SOURCE')) ensure(this.tenants.has(actor.tenant_id), 'UNKNOWN_TENANT', 403);
   }
   /** Deterministic replay: re-execute every journaled command and compare outcomes. */
   replay(records) {
@@ -855,6 +903,11 @@ const COMMANDS = {
   DECIDE_REVERIFICATION: {roles: ['RISK_OFFICER'], schema: decisionSchema, run(tx, actor, p, now) { return this.decideReverification(tx, actor, p, now); }},
   ACK_ALERT: {roles: ['RISK_OFFICER', 'MARKET_ADMIN'], schema: {type: 'object', required: ['alert_id', 'note'], properties: {alert_id: S.id('ALR'), note: {type: 'string', minLength: 5, maxLength: 1000}}},
     run(tx, actor, p, now) { const a = this.s.alerts.get(p.alert_id); ensure(a, 'ALERT_NOT_FOUND', 404); tx.update(this.s.alerts, a.alert_id, {status: 'ACKNOWLEDGED', acknowledged_by: actor.user_id, acknowledged_at: iso(now), note: p.note}); return {subject: a.alert_id, status: 'ACKNOWLEDGED'}; }},
+  RECORD_CHECKPOINT: {roles: ['SYSTEM_CHECKPOINT'], schema: {type: 'object', required: ['state_hash', 'after_seq'], additionalProperties: false,
+    properties: {state_hash: {type: 'string', pattern: '^[0-9a-f]{64}$'}, after_seq: {type: 'integer', minimum: 0, maximum: 1e12}}},
+    // Runs before this command changes anything, so it sees exactly the state that was hashed. On replay
+    // it checks the hash again: every full replay re-verifies every checkpoint on the way.
+    run(tx, actor, p) { ensure(stateHash(this.s) === p.state_hash, 'CHECKPOINT_STATE_MISMATCH', 500); return {subject: 'checkpoint', state_hash: p.state_hash, after_seq: p.after_seq}; }},
   INGEST_IMPACT_EVENT: {roles: ['INTERNAL_EVENT_SOURCE'], schema: {type: 'object', required: ['body'], properties: {body: {type: 'object', additionalProperties: true}}},
     run(tx, actor, p, now) { return this.ingestImpactEvent(tx, actor, p, now); }},
   SOURCE_HEARTBEAT: {roles: ['INTERNAL_EVENT_SOURCE'], schema: {type: 'object', required: ['source'], properties: {source: {type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{2,80}$'}}},

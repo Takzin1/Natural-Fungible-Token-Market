@@ -18,6 +18,7 @@ import {USERS, RELAY_ACTOR} from './sandbox-config.mjs';
 import {MarketError, fail, ensure} from '../../packages/shared/errors.mjs';
 import {sha256Hex} from '../../packages/shared/canonical.mjs';
 import {validate} from '../../packages/shared/schema.mjs';
+import {signBody, SIGNATURE_BOUNDARY} from '../../packages/evidence-gateway/signed-transport.mjs';
 import {verifyEventSignature, signEvent} from '../../packages/risk-engine/risk.mjs';
 import {toImpactEvent} from '../../adapters/naft-core/evidence-bundle.mjs';
 import {toNodeDeltaEvent} from '../../adapters/naft-core/node-delta.mjs';
@@ -32,7 +33,7 @@ const SECURITY_HEADERS = {
 };
 const SANDBOX_HEADER = {'x-nftm-sandbox': 'research-sandbox; synthetic-assets; simulated-settlement; no-real-value'};
 
-export function createMarketApp({market, bundle, nodeDelta = null, research = null, internalSecret, clock = () => Date.now(), rateLimit = {capacity: 120, refill_per_sec: 40}, sessionTtlMs = 8 * 3600 * 1000, maxBodyBytes = 4 * 1024 * 1024} = {}) {
+export function createMarketApp({market, bundle, nodeDelta = null, research = null, evidenceSigner = null, internalSecret, clock = () => Date.now(), rateLimit = {capacity: 120, refill_per_sec: 40}, sessionTtlMs = 8 * 3600 * 1000, maxBodyBytes = 4 * 1024 * 1024} = {}) {
   ensure(typeof internalSecret === 'string' && internalSecret.length >= 32, 'INTERNAL_EVENT_SECRET_NOT_CONFIGURED', 500);
   const sessions = new Map(), buckets = new Map(), openapi = buildOpenApi();
   const staticFiles = new Map(readdirSync(WEB_DIR).filter(f => MIME[extname(f)]).map(f => ['/' + f, join(WEB_DIR, f)]));
@@ -108,6 +109,8 @@ export function createMarketApp({market, bundle, nodeDelta = null, research = nu
     const body = toNodeDeltaEvent(sc, {sequence: nextSequence()});
     body.reason = (body.reason + ' (relayed by ' + requestedBy + ')').slice(0, 300);
     const ts = clock();
+    // Optional Ed25519 signature by an in-memory research key (the private key is never stored).
+    if (evidenceSigner) body.evidence_signature = signBody(body, {privateKey: evidenceSigner.privateKey, signedAtMs: ts});
     return ingestSigned({timestamp_ms: ts, signature: signEvent(internalSecret, ts, body), body}, 'INGEST_NODE_DELTA_EVENT');
   }
   function relayBundleEvent(eventId, requestedBy) {
@@ -169,6 +172,7 @@ export function createMarketApp({market, bundle, nodeDelta = null, research = nu
       scenarios: nodeDelta ? nodeDelta.scenarios.map(s => ({scenario_id: s.scenario_id, family: s.family, description: s.description, event_type: s.event.type, relayed: market.s.events.has(s.event.event_id),
         node_level: s.event.analysis.claims.map(r => ({claim_id: r.claim_id, classification: r.classification})), claim_level: s.claim_level.rows, ground_truth: s.ground_truth.labels})) : []}),
     'POST /api/v1/admin/naft/relay-node-delta': (ctx, body) => ({result: relayNodeDelta(body.scenario_id, ctx.auth.actor.user_id)}),
+    'GET /api/v1/admin/signing-keys': () => ({keys: market.signingKeys(), boundary: SIGNATURE_BOUNDARY}),
     'GET /api/v1/research/continuum-summary': () => ({available: !!research, measured_only: true,
       boundary: 'Measured results of the P84 comparison on synthetic data. Not field efficacy, not production throughput, not used by the market.', summary: research}),
     'GET /api/v1/settlement/rails': () => ({rails: Object.values(RAILS), default_rail_by_currency: DEFAULT_RAIL, error_classes: RAIL_ERROR_CLASSES,
