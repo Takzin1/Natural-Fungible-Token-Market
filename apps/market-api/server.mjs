@@ -20,6 +20,7 @@ import {sha256Hex} from '../../packages/shared/canonical.mjs';
 import {validate} from '../../packages/shared/schema.mjs';
 import {verifyEventSignature, signEvent} from '../../packages/risk-engine/risk.mjs';
 import {toImpactEvent} from '../../adapters/naft-core/evidence-bundle.mjs';
+import {toNodeDeltaEvent} from '../../adapters/naft-core/node-delta.mjs';
 import {RAILS, DEFAULT_RAIL, RAIL_ERROR_CLASSES} from '../../adapters/settlement-rails/rails.mjs';
 import {DEFAULT_CALENDAR, calendarView, localParts} from '../../packages/settlement-engine/business-calendar.mjs';
 
@@ -31,13 +32,14 @@ const SECURITY_HEADERS = {
 };
 const SANDBOX_HEADER = {'x-nftm-sandbox': 'research-sandbox; synthetic-assets; simulated-settlement; no-real-value'};
 
-export function createMarketApp({market, bundle, internalSecret, clock = () => Date.now(), rateLimit = {capacity: 120, refill_per_sec: 40}, sessionTtlMs = 8 * 3600 * 1000, maxBodyBytes = 4 * 1024 * 1024} = {}) {
+export function createMarketApp({market, bundle, nodeDelta = null, internalSecret, clock = () => Date.now(), rateLimit = {capacity: 120, refill_per_sec: 40}, sessionTtlMs = 8 * 3600 * 1000, maxBodyBytes = 4 * 1024 * 1024} = {}) {
   ensure(typeof internalSecret === 'string' && internalSecret.length >= 32, 'INTERNAL_EVENT_SECRET_NOT_CONFIGURED', 500);
   const sessions = new Map(), buckets = new Map(), openapi = buildOpenApi();
   const staticFiles = new Map(readdirSync(WEB_DIR).filter(f => MIME[extname(f)]).map(f => ['/' + f, join(WEB_DIR, f)]));
   staticFiles.set('/', join(WEB_DIR, 'index.html'));
   const compiled = ROUTES.map(r => ({route: r, re: new RegExp('^' + r.path.replace(/:([a-z_]+)/g, '([A-Za-z0-9-]{1,80})') + '$')}));
   const bundleEnvelopes = new Map(bundle ? bundle.packages.concat(bundle.successors).map(p => [p.envelope.package_hash, p]) : []);
+  if (nodeDelta) for (const p of nodeDelta.packages.concat(nodeDelta.successors)) if (!bundleEnvelopes.has(p.envelope.package_hash)) bundleEnvelopes.set(p.envelope.package_hash, p);
 
   function send(res, status, body, extra = {}) {
     const text = JSON.stringify(body);
@@ -87,18 +89,32 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
   function isLoopback(req) { return ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress); }
 
   /** Shared by the HTTP internal endpoint and the admin relay: same verification either way. */
-  function ingestSigned({timestamp_ms, signature, body}) {
+  function ingestSigned({timestamp_ms, signature, body}, command = 'INGEST_IMPACT_EVENT') {
     verifyEventSignature(internalSecret, {timestamp_ms, signature, body}, clock());
     ensure(body && typeof body.event_id === 'string', 'INVALID_INPUT:event.event_id:REQUIRED', 400);
-    return market.execute(RELAY_ACTOR, {type: 'INGEST_IMPACT_EVENT', payload: {body}, idempotency_key: 'evt-' + sha256Hex(body.event_id).slice(0, 40)});
+    ensure(command === 'INGEST_IMPACT_EVENT' || command === 'INGEST_NODE_DELTA_EVENT', 'UNKNOWN_INTERNAL_COMMAND', 500);
+    return market.execute(RELAY_ACTOR, {type: command, payload: {body}, idempotency_key: (command === 'INGEST_IMPACT_EVENT' ? 'evt-' : 'nde-') + sha256Hex(body.event_id).slice(0, 40)});
+  }
+  function nextSequence() {
+    const src = market.s.sources.get('naft-core:Takzin1/NaFT');
+    return src ? Math.max(src.next_expected, ...src.received.map(x => x + 1)) : 1;
+  }
+  /** P83: relay one node-level scenario through the same signed internal path. */
+  function relayNodeDelta(scenarioId, requestedBy) {
+    ensure(nodeDelta, 'NO_NODE_DELTA_BUNDLE_LOADED', 409);
+    const sc = nodeDelta.scenarios.find(x => x.scenario_id === scenarioId);
+    ensure(sc, 'BUNDLE_SCENARIO_NOT_FOUND', 404);
+    ensure(!market.s.events.has(sc.event.event_id), 'EVENT_ALREADY_RELAYED', 409);
+    const body = toNodeDeltaEvent(sc, {sequence: nextSequence()});
+    body.reason = (body.reason + ' (relayed by ' + requestedBy + ')').slice(0, 300);
+    const ts = clock();
+    return ingestSigned({timestamp_ms: ts, signature: signEvent(internalSecret, ts, body), body}, 'INGEST_NODE_DELTA_EVENT');
   }
   function relayBundleEvent(eventId, requestedBy) {
     ensure(bundle, 'NO_NAFT_BUNDLE_LOADED', 409);
     const e = bundle.impact_events.find(x => x.event_id === eventId);
     ensure(e, 'BUNDLE_EVENT_NOT_FOUND', 404);
-    const src = market.s.sources.get('naft-core:Takzin1/NaFT');
-    const sequence = src ? Math.max(src.next_expected, ...src.received.map(x => x + 1)) : 1;
-    const body = toImpactEvent(e, {source_commit: bundle.source_commit, sequence});
+    const body = toImpactEvent(e, {source_commit: bundle.source_commit, sequence: nextSequence()});
     ensure(!market.s.events.has(body.event_id), 'EVENT_ALREADY_RELAYED', 409);
     body.reason = (body.reason + ' (relayed by ' + requestedBy + ')').slice(0, 300);
     const ts = clock();
@@ -146,6 +162,13 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
     'GET /api/v1/distribution/payouts': ctx => ({payouts: market.listPayouts(ctx.auth.actor)}),
     'GET /api/v1/distribution/schedule': ctx => market.payoutSchedule(ctx.auth.actor),
     'GET /api/v1/risk/frozen-allocations': () => ({assets: market.frozenAllocations()}),
+    'GET /api/v1/risk/control-decisions': () => ({decisions: market.controlDecisions()}),
+    'GET /api/v1/risk/control-decisions/:id': ctx => ({decision: market.controlDecision(ctx.rawParam)}),
+    'GET /api/v1/risk/assets/:id/impact': ctx => ({impact: market.impactPreview(ctx.rawParam)}),
+    'GET /api/v1/admin/naft/node-delta-scenarios': () => ({source_commit: nodeDelta ? nodeDelta.source_commit : null, ground_truth_definition: nodeDelta ? nodeDelta.ground_truth_definition : null,
+      scenarios: nodeDelta ? nodeDelta.scenarios.map(s => ({scenario_id: s.scenario_id, family: s.family, description: s.description, event_type: s.event.type, relayed: market.s.events.has(s.event.event_id),
+        node_level: s.event.analysis.claims.map(r => ({claim_id: r.claim_id, classification: r.classification})), claim_level: s.claim_level.rows, ground_truth: s.ground_truth.labels})) : []}),
+    'POST /api/v1/admin/naft/relay-node-delta': (ctx, body) => ({result: relayNodeDelta(body.scenario_id, ctx.auth.actor.user_id)}),
     'GET /api/v1/settlement/rails': () => ({rails: Object.values(RAILS), default_rail_by_currency: DEFAULT_RAIL, error_classes: RAIL_ERROR_CLASSES,
       note: 'All rails are simulations inside the internal ledger. No bank connection, no Zengin message, no chain, no wallet. Cutoff and value-date rules are research assumptions.'}),
     'GET /api/v1/settlement/calendar': ctx => calendarView(DEFAULT_CALENDAR, {from: /^\d{4}-\d{2}-\d{2}$/.test(ctx.query.get('from') || '') ? ctx.query.get('from') : localParts(DEFAULT_CALENDAR, clock()).date,
@@ -186,7 +209,7 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
         if (req.headers.authorization) fail('USER_TOKENS_NOT_ACCEPTED_ON_INTERNAL_API', 403);
         if (!isLoopback(req)) fail('INTERNAL_API_LOOPBACK_ONLY', 403);
         const rawTs = String(req.headers['x-nftm-timestamp'] || ''), ts = /^[0-9]{1,15}$/.test(rawTs) ? Number(rawTs) : NaN;   // digits only: no '123abc' or '1e12'
-        return send(res, 200, {result: ingestSigned({timestamp_ms: ts, signature: String(req.headers['x-nftm-signature'] || ''), body})});
+        return send(res, 200, {result: ingestSigned({timestamp_ms: ts, signature: String(req.headers['x-nftm-signature'] || ''), body}, r.command)});
       }
       if (r.body) validate(r.body, body, 'body');
       const ctx = {auth, params, rawParam: params[0], query: url.searchParams};
@@ -205,5 +228,5 @@ export function createMarketApp({market, bundle, internalSecret, clock = () => D
     } catch (error) { return sendError(res, error); }
   }
   const server = http.createServer((req, res) => { handle(req, res).catch(error => sendError(res, error)); });
-  return {server, sessions, relayBundleEvent, ingestSigned};
+  return {server, sessions, relayBundleEvent, relayNodeDelta, ingestSigned};
 }

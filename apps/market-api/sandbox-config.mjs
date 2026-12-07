@@ -4,6 +4,7 @@
  */
 import {readFileSync} from 'node:fs';
 import {readBundle, readPinsFile} from '../../adapters/naft-core/evidence-bundle.mjs';
+import {readNodeDeltaBundle} from '../../adapters/naft-core/node-delta.mjs';
 import {DEFAULT_SANDBOX_FEEDS} from '../../adapters/fx/assumption-fx.mjs';
 
 const root = new URL('../../', import.meta.url);
@@ -39,7 +40,11 @@ export function loadNaftFixtures() {
   const receipt = JSON.parse(readFileSync(new URL('examples/naft-bridge-receipt.synthetic.json', root), 'utf8'));
   // BlueCarbon receipt pin: the same independently pinned value used by `npm run demo:connected`.
   pins.push({kind: 'NAFT_BLUECARBON_RECEIPT', package_hash: '98bfce55a7f6cb52540816e63d86135f911e1d1e793ec6a6ca4bc1803a0e36eb', source_repository: 'Takzin1/NaFT_BlueCarbon_MRV_Edition'});
-  return {bundle, pins, receipt};
+  // P83: node-level change scenarios from the same pinned NaFT commit; their successor pins are added once each.
+  const nodeDelta = readNodeDeltaBundle(JSON.parse(readFileSync(new URL('fixtures/naft/node-delta-bundle.synthetic.json', root), 'utf8')));
+  const seen = new Set(pins.map(p => p.package_hash));
+  for (const p of readPinsFile(JSON.parse(readFileSync(new URL('fixtures/naft/node-delta-pins.synthetic.json', root), 'utf8')))) if (!seen.has(p.package_hash)) { seen.add(p.package_hash); pins.push(p); }
+  return {bundle, pins, receipt, nodeDelta};
 }
 
 let counter = 0;

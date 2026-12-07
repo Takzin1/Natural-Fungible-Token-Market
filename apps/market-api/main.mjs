@@ -42,7 +42,7 @@ const recovery = journal.status().recovery;
 if (recovery && recovery.stale_lock) console.log('Recovered a stale journal lock left by pid ' + recovery.stale_lock.pid + ' (kept as ' + recovery.stale_lock.moved_to + ').');
 if (recovery && recovery.torn_tail) console.log('Quarantined a torn final journal line (' + recovery.torn_tail.bytes + ' bytes, never acknowledged) to ' + recovery.torn_tail.quarantined_to + '.');
 if (journal.count === 0 && seed !== 'none') seedSandbox(market, {level: seed, fixtures});
-const app = createMarketApp({market, bundle: fixtures.bundle, internalSecret: secret});
+const app = createMarketApp({market, bundle: fixtures.bundle, nodeDelta: fixtures.nodeDelta, internalSecret: secret});
 app.server.listen(port, '127.0.0.1', () => {
   console.log(`NaFT Market research sandbox: http://127.0.0.1:${app.server.address().port}/  (journal: ${memory ? 'memory' : join(dataDir, 'journal.jsonl')}, ${journal.count} commands)`);
   console.log('Synthetic assets and simulated SIM-USDC / SIM-JPYC only. No real value, no certified credits, no chain transactions.');

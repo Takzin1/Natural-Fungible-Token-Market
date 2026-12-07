@@ -9,6 +9,7 @@
  * Research sandbox: only synthetic assets, only simulated settlement units (SIM-USDC,
  * SIM-JPYC, SIM-JPY), no real value, no chain transaction, no certification.
  * P82 adds producer distribution and simulated payouts (distribution-service.mjs).
+ * P83 adds node-level evidence control and evidence epochs (evidence-control-service.mjs).
  */
 import {Tx} from './transaction.mjs';
 import {MemoryJournal} from './journal.mjs';
@@ -28,6 +29,7 @@ import {bookKey, newBook, sideList, insertionIndex, planMatch} from '../matching
 import {createSettlementAdapter, assertMarketCanSettleWith, fillAmounts, buyReservation} from '../settlement-engine/settlement.mjs';
 import {validateEventBody, sequenceDecision, resolveImpact} from '../risk-engine/risk.mjs';
 import {distributionState, DISTRIBUTION_COUNTERS, distributionMethods, DISTRIBUTION_COMMANDS} from './distribution-service.mjs';
+import {evidenceControlState, EVIDENCE_CONTROL_COUNTERS, evidenceControlMethods, EVIDENCE_CONTROL_COMMANDS} from './evidence-control-service.mjs';
 
 export const ROLES = Object.freeze(['TRADER', 'SELLER', 'RISK_OFFICER', 'MARKET_ADMIN', 'INTERNAL_EVENT_SOURCE', 'COOP_ADMIN', 'PRODUCER']);
 export const MARKET_DEFAULTS = Object.freeze({buyer_fee_bps: 30, seller_fee_bps: 30, quote_ttl_ms: PRICING_DEFAULTS.quote_ttl_ms, field_ref_key: 'nftm-sandbox-field-pseudonymisation', source_max_silence_ms: null});
@@ -56,13 +58,14 @@ export class MarketService {
     this.tenants = new Map(tenants.map(t => [t.tenant_id, Object.freeze(Object.assign({}, t))]));
     this.journal = journal;
     this.s = {
-      counters: Object.assign({asset: 0, listing: 0, order: 0, trade: 0, settlement: 0, retirement: 0, quote: 0, reverification: 0, alert: 0, orderSeq: 0}, DISTRIBUTION_COUNTERS),
+      counters: Object.assign({asset: 0, listing: 0, order: 0, trade: 0, settlement: 0, retirement: 0, quote: 0, reverification: 0, alert: 0, orderSeq: 0}, DISTRIBUTION_COUNTERS, EVIDENCE_CONTROL_COUNTERS),
       assets: new Map(), orders: new Map(), books: new Map(), trades: new Map(), settlements: new Map(), retirements: new Map(), quotes: new Map(),
       serialIndex: new Map(), claimIndex: new Map(),   // registry indexes: serial -> asset, claim key -> latest asset
       evidence: new Map(), pins: new Map(), alerts: new Map(), reverifications: new Map(), sources: new Map(), events: new Map(), idempotency: new Map(),
       market: {halted: false, halt_reason: null, halted_at_ms: null}, failure: Object.fromEntries(SETTLEMENT_CURRENCIES.map(c => [c, 0])),
       ledger: new Ledger(), audit: new AuditLog(), pricing: newPricingState(),
-      ...distributionState()
+      ...distributionState(),
+      ...evidenceControlState()
     };
     this.replaying = false;
     const records = journal.read();
@@ -179,6 +182,8 @@ export class MarketService {
       ensure(q && q.user_id === actor.user_id, 'QUOTE_NOT_FOUND', 404);
       ensure(now <= q.expires_at_ms, 'QUOTE_EXPIRED', 409);
       ensure(q.asset_id === p.asset_id && q.side === p.side && q.currency === p.currency && q.quantity === p.quantity, 'QUOTE_MISMATCH', 409);
+      // Fence: a quote taken before the asset's eligibility basis changed is not honoured, even if still unexpired.
+      ensure(q.asset_epoch === undefined || q.asset_epoch === this.epochOf(asset.asset_id), 'QUOTE_STALE_EPOCH', 409);
     }
     const id = makeId('order_id', this.next(tx, 'order')), seq = this.next(tx, 'orderSeq'), tenant = actor.tenant_id;
     let reserved;
@@ -193,7 +198,7 @@ export class MarketService {
     }
     const listing = p.side === 'SELL' ? makeId('listing_id', this.next(tx, 'listing')) : null;
     const order = {order_id: id, listing_id: listing, asset_id: asset.asset_id, currency: p.currency, side: p.side, price, quantity: qty, remaining: qty, tenant, user_id: actor.user_id,
-      seq, status: 'OPEN', cancel_reason: null, created_at_ms: now, reserved, spent: 0n, cum_notional: 0n, fees_charged: 0n, trade_ids: []};
+      seq, status: 'OPEN', cancel_reason: null, created_at_ms: now, reserved, spent: 0n, cum_notional: 0n, fees_charged: 0n, trade_ids: [], asset_epoch: this.epochOf(asset.asset_id)};
     tx.put(this.s.orders, id, order);
     const book = this.book(tx, asset.asset_id, p.currency);
     const plan = planMatch({side: p.side, price, remaining: qty, tenant}, book, oid => this.s.orders.get(oid), asset.divisible);
@@ -230,7 +235,7 @@ export class MarketService {
     tx.put(this.s.trades, tradeId, trade);
     tx.put(this.s.settlements, stlId, {settlement_id: stlId, trade_id: tradeId, asset_id: asset.asset_id, currency: buy.currency, mode: this.settlement.mode,
       buyer_tenant: buy.tenant, seller_tenant: sell.tenant, buyer_pays: amounts.buyer_pays, seller_receives: amounts.seller_receives, fees: amounts.buyer_fee + amounts.seller_fee, quantity: fill.quantity,
-      status: 'PENDING', attempts: [], created_at_ms: now, settled_at_ms: null});
+      status: 'PENDING', attempts: [], created_at_ms: now, settled_at_ms: null, asset_epoch: this.epochOf(asset.asset_id)});
     // Maker fully filled: leave the book and release unused reservation.
     for (const o of [this.s.orders.get(buy.order_id), this.s.orders.get(sell.order_id)]) if (o.remaining === 0n) this.closeOrder(tx, o.order_id, 'FILLED', null, now);
     this.attemptSettlement(tx, stlId, now);
@@ -253,6 +258,12 @@ export class MarketService {
     const blocking = this.tradabilityOf(asset, now).reasons.filter(r => r !== 'MARKET_HALTED');
     let outcome;
     if (asset.market_status === 'SUSPENDED' || asset.market_status === 'DELISTED') outcome = {status: 'ON_HOLD', reason: 'ASSET_SUSPENDED'};
+    else if (st.asset_epoch !== undefined && st.asset_epoch !== this.epochOf(st.asset_id)) {
+      // Fence: matched under an earlier eligibility basis; only a recorded risk decision re-stamps it.
+      outcome = {status: 'ON_HOLD', reason: 'EVIDENCE_EPOCH_CHANGED'};
+      this.alert(tx, now, {kind: 'SETTLEMENT_HELD', severity: 'MEDIUM', settlement_id: stlId, trade_id: st.trade_id, asset_id: st.asset_id, reasons: ['EVIDENCE_EPOCH_CHANGED'],
+        message: 'Settlement held: the asset eligibility basis changed after the match. Release after review, or unwind.'});
+    }
     else if (blocking.length) {
       outcome = {status: 'ON_HOLD', reason: 'ASSET_NOT_SETTLEABLE:' + blocking.join('+')};
       this.alert(tx, now, {kind: 'SETTLEMENT_HELD', severity: 'MEDIUM', settlement_id: stlId, trade_id: st.trade_id, asset_id: st.asset_id, reasons: blocking,
@@ -365,7 +376,7 @@ export class MarketService {
   }
   suspendAsset(tx, entry, body, now, summary, decision) {
     const asset = this.s.assets.get(entry.asset_id);
-    const reason = {event_id: body.event_id, event_type: body.type, classification: entry.classification, safe_mode: entry.safe_mode || null, at: iso(now)};
+    const reason = Object.assign({event_id: body.event_id, event_type: body.type, classification: entry.classification, safe_mode: entry.safe_mode || null, at: iso(now)}, entry.control_reasons ? {control_reasons: entry.control_reasons} : {});
     const patch = {market_status: asset.market_status === 'DELISTED' ? 'DELISTED' : 'SUSPENDED', suspension: {since: asset.suspension ? asset.suspension.since : iso(now), reasons: (asset.suspension ? asset.suspension.reasons : []).concat([reason])}};
     if (body.type === 'REGISTRY_STATUS_CHANGED' && body.subject.new_registry_status) patch.registry_issuance_status = body.subject.new_registry_status;
     if (body.type === 'OWNERSHIP_VERIFICATION_EXPIRED') patch.legal_rights_status = 'RIGHTS_EXPIRED';
@@ -397,6 +408,7 @@ export class MarketService {
       requires_human: entry.requires_human, expected_successor: entry.successor_package_hash || null, target_methodology_key: entry.target_methodology_key || null, status_after_hint: entry.status_after || null,
       preconditions, status: 'OPEN', created_at: iso(now), history: [{at: iso(now), status: 'OPEN', note: body.reason}]});
     summary.reverification_requests.push(id);
+    this.bumpEpoch(tx, asset.asset_id, 'ELIGIBILITY', 'SUSPENDED:' + body.event_id, now);
   }
   /** Successor that can replace the asset's package for this request, or null. */
   linkableSuccessor(asset, request) {
@@ -429,16 +441,19 @@ export class MarketService {
     if (!successor || successor.package_hash === asset.evidence.package_hash) return;
     tx.update(this.s.assets, asset.asset_id, {evidence: Object.assign({}, asset.evidence, {package_hash: successor.package_hash}), methodology_key: successor.methodology_key,
       evidence_history: asset.evidence_history.concat([{package_hash: successor.package_hash, linked_at_ms: now, reason}])});
+    this.bumpEpoch(tx, asset.asset_id, 'PROVENANCE', 'RELINKED:' + reason, now);
   }
   closeRequest(tx, request, status, now, note, actorId) {
     tx.update(this.s.reverifications, request.request_id, {status, closed_at: iso(now), decided_by: actorId || null, history: request.history.concat([{at: iso(now), status, note}])});
   }
   /** Resume an asset when it has no open request left and all base checks pass. */
   maybeResume(tx, assetId, now) {
-    const open = [...this.s.reverifications.values()].some(r => r.asset_id === assetId && r.status === 'OPEN');
+    // A provenance follow-up never suspended the asset, so it never blocks a resumption either.
+    const open = this.hasSuspendingRequest(assetId);
     const asset = this.s.assets.get(assetId);
     if (open || asset.market_status !== 'SUSPENDED') return false;
     tx.update(this.s.assets, assetId, {market_status: 'LISTABLE', suspension: null, last_reverified_at_ms: now});
+    this.bumpEpoch(tx, assetId, 'ELIGIBILITY', 'RESUMED', now);
     this.unfreezeAssetDistributions(tx, assetId, now, 'ASSET_RESUMED');
     return true;
   }
@@ -459,6 +474,7 @@ export class MarketService {
     const r = this.s.reverifications.get(p.request_id);
     ensure(r, 'REVERIFICATION_NOT_FOUND', 404);
     ensure(r.status === 'OPEN', 'REVERIFICATION_ALREADY_CLOSED', 409);
+    this.assertEpoch(r.asset_id, p.expected_epoch);
     const asset = this.s.assets.get(r.asset_id);
     if (p.decision === 'REQUEST_MORE_EVIDENCE') {
       tx.update(this.s.reverifications, r.request_id, {history: r.history.concat([{at: iso(now), status: 'OPEN', note: 'MORE_EVIDENCE_REQUESTED: ' + p.reason, by: actor.user_id}])});
@@ -516,6 +532,7 @@ export class MarketService {
       double_counting_risk: a.double_counting_risk, risk_flags: a.risk_flags, last_reverified_at: iso(a.last_reverified_at_ms), tradability: t,
       reference_price: a.reference_price, books, last_trade: last ? {price: formatAmount(last.price, last.currency), currency: last.currency, executed_at: iso(last.executed_at_ms), price_kind: last.price_kind, display: displayValues(this.s.pricing, last.price, last.currency)} : null,
       display_note: 'Display values are estimates through FEED_USER_ASSUMPTION_NOT_MARKET_DATA; they are not offers or market data.',
+      evidence_epoch: this.epochOf(a.asset_id), provenance_epoch: this.provenanceEpochOf(a.asset_id),
       seller_display_name: seller ? seller.display_name : null, open_reverifications: [...this.s.reverifications.values()].filter(r => r.asset_id === a.asset_id && r.status === 'OPEN').map(r => r.request_id)};
   }
   lastTrade(assetId) { let last = null; for (const t of this.s.trades.values()) if (t.asset_id === assetId) last = t; return last; }
@@ -626,6 +643,7 @@ export class MarketService {
     for (const a of this.s.assets.values()) if ((held.get('ASSET:' + a.asset_id) || 0n) !== BigInt(a.quantity_total)) problems.push('ASSET_SUPPLY:' + a.asset_id);
     const checks = this.stateInvariants(problems);
     checks.distribution = this.distributionInvariants(problems);
+    checks.epochs = this.epochInvariants(problems);
     return {ledger: tb, audit, problems, checks, ok: tb.balanced && audit.status === 'VALID' && problems.length === 0};
   }
   /**
@@ -693,7 +711,8 @@ export class MarketService {
   }
 }
 
-const decisionSchema = {type: 'object', required: ['request_id', 'decision', 'reason'], properties: {request_id: S.id('RVR'), decision: {type: 'string', enum: ['RESUME', 'REQUEST_MORE_EVIDENCE', 'DELIST']}, reason: {type: 'string', minLength: 20, maxLength: 2000}}};
+const decisionSchema = {type: 'object', required: ['request_id', 'decision', 'reason'], properties: {request_id: S.id('RVR'), decision: {type: 'string', enum: ['RESUME', 'REQUEST_MORE_EVIDENCE', 'DELIST']}, reason: {type: 'string', minLength: 20, maxLength: 2000},
+  expected_epoch: {type: 'integer', minimum: 0, maximum: 1e12}}};
 
 /** Command table: roles and payload schema per command. */
 const COMMANDS = {
@@ -783,7 +802,7 @@ const COMMANDS = {
       const health = pricingHealth(this.s.pricing, code, now, PRICING_DEFAULTS), fx = this.s.pricing.fx.get('USD/JPY'), peg = this.s.pricing.pegs.get(code);
       const confidences = [fx && fx.confidence, peg && peg.confidence].filter(Boolean), last = this.lastTrade(asset.asset_id);
       const id = makeId('quote_id', this.next(tx, 'quote')), expires = now + this.config.quote_ttl_ms;
-      const quote = {quote_id: id, user_id: actor.user_id, asset_id: asset.asset_id, side: p.side, currency: code, quantity: p.quantity, expires_at_ms: expires};
+      const quote = {quote_id: id, user_id: actor.user_id, asset_id: asset.asset_id, side: p.side, currency: code, quantity: p.quantity, expires_at_ms: expires, asset_epoch: this.epochOf(asset.asset_id)};
       tx.put(this.s.quotes, id, quote);
       return {subject: id, quote_id: id, asset_id: asset.asset_id, side: p.side, currency: code, quantity: p.quantity,
         executable_quantity_estimate: formatScaled(filled, asset.quantity_decimals), liquidity: remaining === 0n ? 'SUFFICIENT_AT_QUOTE_TIME' : filled > 0n ? 'PARTIAL' : 'NONE', levels,
@@ -794,7 +813,7 @@ const COMMANDS = {
         price_source: 'SANDBOX_ORDER_BOOK + FEED_USER_ASSUMPTION_NOT_MARKET_DATA', quote_timestamp: iso(now), quote_expires_at: iso(expires),
         quote_confidence: health.status !== 'OK' || remaining > 0n ? 'LOW' : confidences.includes('LOW') ? 'LOW' : confidences.includes('MEDIUM') ? 'MEDIUM' : 'HIGH',
         settlement_allowed_now: health.status === 'OK' && !this.s.market.halted && this.tradabilityOf(asset, now).tradable, pricing_health: health,
-        rounding: {notional: 'DOWN', fee: 'UP', display: 'HALF_EVEN'}, not_an_offer: true, sandbox: SANDBOX};
+        rounding: {notional: 'DOWN', fee: 'UP', display: 'HALF_EVEN'}, evidence_epoch: quote.asset_epoch, not_an_offer: true, sandbox: SANDBOX};
     }},
   RETIRE: {roles: ['TRADER'], schema: {type: 'object', required: ['asset_id', 'quantity', 'beneficiary_note'], properties: {asset_id: S.id('AST'), quantity: S.decimal(3), beneficiary_note: {type: 'string', minLength: 3, maxLength: 200}}},
     run(tx, actor, p, now) {
@@ -817,15 +836,18 @@ const COMMANDS = {
       ensure(st.status === 'FAILED_RETRYABLE', 'SETTLEMENT_NOT_RETRYABLE', 409);
       return {subject: st.settlement_id, settlement: this.settlementView(this.attemptSettlement(tx, st.settlement_id, now))};
     }},
-  RESOLVE_HELD_SETTLEMENT: {roles: ['RISK_OFFICER'], schema: {type: 'object', required: ['settlement_id', 'action', 'reason'], properties: {settlement_id: S.id('STL'), action: {type: 'string', enum: ['RELEASE', 'UNWIND']}, reason: {type: 'string', minLength: 20, maxLength: 2000}}},
+  RESOLVE_HELD_SETTLEMENT: {roles: ['RISK_OFFICER'], schema: {type: 'object', required: ['settlement_id', 'action', 'reason'], properties: {settlement_id: S.id('STL'), action: {type: 'string', enum: ['RELEASE', 'UNWIND']}, reason: {type: 'string', minLength: 20, maxLength: 2000},
+    expected_epoch: {type: 'integer', minimum: 0, maximum: 1e12}}},
     run(tx, actor, p, now) {
       const st = this.s.settlements.get(p.settlement_id);
       ensure(st, 'SETTLEMENT_NOT_FOUND', 404);
       ensure(st.status === 'ON_HOLD', 'SETTLEMENT_NOT_ON_HOLD', 409);
+      this.assertEpoch(st.asset_id, p.expected_epoch);
       if (p.action === 'UNWIND') this.unwindSettlement(tx, st.settlement_id, now, p.reason);
       else {
         ensure(this.s.assets.get(st.asset_id).market_status === 'LISTABLE', 'ASSET_STILL_SUSPENDED', 409);
-        tx.update(this.s.settlements, st.settlement_id, {status: 'FAILED_RETRYABLE'});
+        // The recorded risk decision re-stamps the settlement with the asset's current eligibility epoch.
+        tx.update(this.s.settlements, st.settlement_id, {status: 'FAILED_RETRYABLE', asset_epoch: this.epochOf(st.asset_id), epoch_restamped_by: actor.user_id});
         this.attemptSettlement(tx, st.settlement_id, now);
       }
       return {subject: st.settlement_id, settlement: this.settlementView(this.s.settlements.get(st.settlement_id))};
@@ -837,9 +859,10 @@ const COMMANDS = {
     run(tx, actor, p, now) { return this.ingestImpactEvent(tx, actor, p, now); }},
   SOURCE_HEARTBEAT: {roles: ['INTERNAL_EVENT_SOURCE'], schema: {type: 'object', required: ['source'], properties: {source: {type: 'string', pattern: '^[A-Za-z0-9][A-Za-z0-9._:/-]{2,80}$'}}},
     run(tx, actor, p, now) { const s = this.s.sources.get(p.source) || {next_expected: 1, received: [], gap_open: false, missing: []}; tx.put(this.s.sources, p.source, Object.assign({}, s, {last_contact_ms: now})); return {subject: p.source, last_contact: iso(now)}; }},
-  ...DISTRIBUTION_COMMANDS
+  ...DISTRIBUTION_COMMANDS,
+  ...EVIDENCE_CONTROL_COMMANDS
 };
-Object.assign(MarketService.prototype, distributionMethods);
+Object.assign(MarketService.prototype, distributionMethods, evidenceControlMethods);
 export const COMMAND_NAMES = Object.freeze(Object.keys(COMMANDS));
 export function commandRoles(name) { return COMMANDS[name].roles.slice(); }
 export function commandSchema(name) { return COMMANDS[name].schema; }

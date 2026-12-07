@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "NaFT Market API (research sandbox)",
-    "version": "0.82.0",
+    "version": "0.83.0",
     "description": "Evidence-backed environmental asset market sandbox with simulated settlement and simulated producer distribution. Synthetic assets, synthetic producers and SIM-USDC / SIM-JPYC / SIM-JPY only; no real value, no certified credits, no chain transactions, no bank connection."
   },
   "servers": [
@@ -1047,6 +1047,11 @@
                     "type": "string",
                     "minLength": 20,
                     "maxLength": 2000
+                  },
+                  "expected_epoch": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
                   }
                 },
                 "additionalProperties": false
@@ -1831,6 +1836,11 @@
                     "type": "string",
                     "minLength": 20,
                     "maxLength": 2000
+                  },
+                  "expected_epoch": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000000000
                   }
                 },
                 "additionalProperties": false
@@ -2004,6 +2014,246 @@
           }
         ],
         "x-internal": true,
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Role or tenant blocked"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict (state, idempotency or fail-closed rule)"
+          },
+          "422": {
+            "description": "Verification failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/internal/node-delta-events": {
+      "post": {
+        "summary": "Node-level evidence change event naft-node-delta-event/1 (HMAC-signed, loopback only, not for users)",
+        "tags": [
+          "Internal"
+        ],
+        "operationId": "post_api_v1_internal_node_delta_events",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$"
+            }
+          },
+          {
+            "name": "X-NFTM-Timestamp",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-NFTM-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "body"
+                ],
+                "properties": {
+                  "body": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "internalHmac": []
+          }
+        ],
+        "x-internal": true,
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Role or tenant blocked"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict (state, idempotency or fail-closed rule)"
+          },
+          "422": {
+            "description": "Verification failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/risk/control-decisions": {
+      "get": {
+        "summary": "Node-level control decisions (latest first)",
+        "tags": [
+          "Risk"
+        ],
+        "operationId": "get_api_v1_risk_control_decisions",
+        "security": [
+          {
+            "sandboxSession": []
+          }
+        ],
+        "x-roles": [
+          "RISK_OFFICER",
+          "MARKET_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Role or tenant blocked"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict (state, idempotency or fail-closed rule)"
+          },
+          "422": {
+            "description": "Verification failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/risk/control-decisions/{id}": {
+      "get": {
+        "summary": "One control decision: reasons, dependency paths, applied effects, record hash",
+        "tags": [
+          "Risk"
+        ],
+        "operationId": "get_api_v1_risk_control_decisions_id",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sandboxSession": []
+          }
+        ],
+        "x-roles": [
+          "RISK_OFFICER",
+          "MARKET_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Role or tenant blocked"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict (state, idempotency or fail-closed rule)"
+          },
+          "422": {
+            "description": "Verification failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/risk/assets/{id}/impact": {
+      "get": {
+        "summary": "Impact Explorer: dependency graph of one asset and what a stop would touch (read-only)",
+        "tags": [
+          "Risk"
+        ],
+        "operationId": "get_api_v1_risk_assets_id_impact",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "security": [
+          {
+            "sandboxSession": []
+          }
+        ],
+        "x-roles": [
+          "RISK_OFFICER",
+          "MARKET_ADMIN"
+        ],
         "responses": {
           "200": {
             "description": "OK"
@@ -4183,6 +4433,113 @@
                 ],
                 "properties": {
                   "bundle_event_id": {
+                    "type": "string",
+                    "maxLength": 60
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "sandboxSession": []
+          }
+        ],
+        "x-roles": [
+          "MARKET_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Role or tenant blocked"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict (state, idempotency or fail-closed rule)"
+          },
+          "422": {
+            "description": "Verification failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/naft/node-delta-scenarios": {
+      "get": {
+        "summary": "Node-level change scenarios in the loaded NaFT node-delta bundle, with claim-level and ground-truth labels",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "get_api_v1_admin_naft_node_delta_scenarios",
+        "security": [
+          {
+            "sandboxSession": []
+          }
+        ],
+        "x-roles": [
+          "MARKET_ADMIN",
+          "RISK_OFFICER"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Invalid input"
+          },
+          "401": {
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "description": "Role or tenant blocked"
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "409": {
+            "description": "Conflict (state, idempotency or fail-closed rule)"
+          },
+          "422": {
+            "description": "Verification failed"
+          },
+          "429": {
+            "description": "Rate limited"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/naft/relay-node-delta": {
+      "post": {
+        "summary": "Relay one node-level scenario through the signed internal path",
+        "tags": [
+          "Admin"
+        ],
+        "operationId": "post_api_v1_admin_naft_relay_node_delta",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "scenario_id"
+                ],
+                "properties": {
+                  "scenario_id": {
                     "type": "string",
                     "maxLength": 60
                   }

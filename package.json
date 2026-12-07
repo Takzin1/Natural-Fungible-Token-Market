@@ -1,6 +1,6 @@
 {
   "name": "natural-fungible-token-market",
-  "version": "0.82.0",
+  "version": "0.83.0",
   "private": true,
   "type": "module",
   "description": "NaFT Market — evidence-backed environmental asset market sandbox with simulated stablecoin settlement (research only)",

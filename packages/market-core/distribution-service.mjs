@@ -192,7 +192,8 @@ export const distributionMethods = {
       for (const pid of payouts) {
         const p = this.s.payouts.get(pid);
         if (p.status === 'HELD' && p.allocation_ids.every(id => this.s.allocations.get(id).status !== 'FROZEN')) {
-          tx.update(this.s.payouts, pid, {status: 'SCHEDULED', hold_reason: null, history: p.history.concat([{at: iso(now), status: 'SCHEDULED', note: 'RELEASED_FROM_HOLD'}])});
+          // Resumption is the re-verification decision: the instruction now carries the asset's current epoch.
+          tx.update(this.s.payouts, pid, {status: 'SCHEDULED', hold_reason: null, asset_epoch: this.epochOf(p.asset_id), history: p.history.concat([{at: iso(now), status: 'SCHEDULED', note: 'RELEASED_FROM_HOLD'}])});
           out.released_payouts.push(pid);
         }
       }
@@ -245,7 +246,8 @@ export const distributionMethods = {
       tx.put(this.s.payouts, id, {payout_id: id, coop_tenant: coop, producer_ref: first.producer_ref, asset_id: first.asset_id, currency: first.currency, rail: first.rail, value_rule: first.value_rule,
         cutoff_jst: r.cutoff_jst, value_date: vd, calendar: {calendar_id: DEFAULT_CALENDAR.calendar_id, version: DEFAULT_CALENDAR.version, hash: DEFAULT_CALENDAR.hash},
         amount, unit: payoutUnit(first.rail, first.currency), allocation_ids: list.map(a => a.allocation_id), status: 'SCHEDULED', hold_reason: null, attempts: [], executed_at_ms: null, executed_seq: null, paid_at_ms: null,
-        in_flight_at_freeze: false, sealed_hash: null, instructed_by: actor.user_id, instructed_at_ms: now, history: [{at: iso(now), status: 'SCHEDULED', note: 'value date ' + vd}]});
+        in_flight_at_freeze: false, sealed_hash: null, instructed_by: actor.user_id, instructed_at_ms: now, history: [{at: iso(now), status: 'SCHEDULED', note: 'value date ' + vd}],
+        asset_epoch: this.epochOf(first.asset_id)});
       created.push(id);
     }
     // Compact rows: the result is kept in the idempotency cache, and one call can create thousands of instructions.
@@ -260,6 +262,12 @@ export const distributionMethods = {
       // Defence in depth: the freeze already holds these, but a payout never executes for a frozen allocation.
       if (allocs.some(a => a.status === 'FROZEN') || this.s.assets.get(pay.asset_id).market_status !== 'LISTABLE') {
         tx.update(this.s.payouts, pay.payout_id, {status: 'HELD', hold_reason: 'ASSET_NOT_LISTABLE_AT_EXECUTION', history: pay.history.concat([{at: iso(now), status: 'HELD', note: 'execution check'}])});
+        out.push({payout_id: pay.payout_id, status: 'HELD'});
+        continue;
+      }
+      if (pay.asset_epoch !== undefined && pay.asset_epoch !== this.epochOf(pay.asset_id)) {
+        // Fence: prepared under an earlier eligibility basis of the asset and never re-stamped by a resumption.
+        tx.update(this.s.payouts, pay.payout_id, {status: 'HELD', hold_reason: 'EVIDENCE_EPOCH_CHANGED', history: pay.history.concat([{at: iso(now), status: 'HELD', note: 'epoch check'}])});
         out.push({payout_id: pay.payout_id, status: 'HELD'});
         continue;
       }

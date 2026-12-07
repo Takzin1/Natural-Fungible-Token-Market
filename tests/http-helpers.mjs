@@ -13,7 +13,7 @@ export async function startApp({rateLimit = {capacity: 100000, refill_per_sec: 1
   const market = new MarketService({tenants: TENANTS, journal: new MemoryJournal(), clock});
   seedSandbox(market, {level: 'demo', fixtures});
   const secret = randomBytes(32).toString('hex');
-  const app = createMarketApp({market, bundle: fixtures.bundle, internalSecret: secret, rateLimit, sessionTtlMs, clock, maxBodyBytes});
+  const app = createMarketApp({market, bundle: fixtures.bundle, nodeDelta: fixtures.nodeDelta, internalSecret: secret, rateLimit, sessionTtlMs, clock, maxBodyBytes});
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
   function req(method, path, body, {token, headers = {}, key = method === 'POST' ? 'http-key-' + String(++keyN).padStart(8, '0') : undefined, raw} = {}) {
