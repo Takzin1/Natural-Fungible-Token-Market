@@ -5,14 +5,19 @@
  */
 import {hashObject, assertJsonSafe} from '../shared/canonical.mjs';
 
+function deepFreeze(v) { if (v && typeof v === 'object') { for (const x of Object.values(v)) deepFreeze(x); Object.freeze(v); } return v; }
+
 export const AUDIT_GENESIS = hashObject({schema: 'nftm-audit-log/1', genesis: true});
 
 export class AuditLog {
   constructor() { this.entries = []; this.head = AUDIT_GENESIS; }
   append(tx, {at, actor, action, subject, payload}) {
     assertJsonSafe(payload);
-    const entry = {seq: this.entries.length + 1, at, actor: actor || 'system', action, subject: subject || null, payload, previous_hash: this.head};
+    // The entry keeps its own frozen copy: a caller holding the same payload object (for example a
+    // command result returned to the client) can no longer change a recorded entry after hashing.
+    const entry = {seq: this.entries.length + 1, at, actor: actor || 'system', action, subject: subject || null, payload: deepFreeze(JSON.parse(JSON.stringify(payload === undefined ? null : payload))), previous_hash: this.head};
     entry.entry_hash = hashObject(entry);
+    Object.freeze(entry);
     tx.push(this.entries, entry);
     tx.setVar(this, 'head', entry.entry_hash);
     return entry;

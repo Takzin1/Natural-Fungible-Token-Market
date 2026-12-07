@@ -53,6 +53,11 @@ export const ROUTES = Object.freeze([
   R('POST', '/api/v1/risk/reverifications/:id/decision', {auth: 'user', roles: ['RISK_OFFICER'], command: 'DECIDE_REVERIFICATION', param: 'request_id', summary: 'Human decision: RESUME, REQUEST_MORE_EVIDENCE or DELIST', tag: 'Risk'}),
   R('GET', '/api/v1/audit/events', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Hash-chained audit log (latest first) with chain verification', tag: 'Audit', query: ['subject', 'action', 'limit']}),
   R('POST', '/api/v1/internal/impact-events', {auth: 'internal', command: 'INGEST_IMPACT_EVENT', summary: 'dMRV change event (HMAC-signed, loopback only, not for users)', tag: 'Internal', internal: true}),
+  R('POST', '/api/v1/internal/node-delta-events', {auth: 'internal', command: 'INGEST_NODE_DELTA_EVENT', summary: 'Node-level evidence change event naft-node-delta-event/1 (HMAC-signed, loopback only, not for users)', tag: 'Internal', internal: true}),
+  // Evidence-aware control (P83; staff only, read-only views)
+  R('GET', '/api/v1/risk/control-decisions', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Node-level control decisions (latest first)', tag: 'Risk'}),
+  R('GET', '/api/v1/risk/control-decisions/:id', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'One control decision: reasons, dependency paths, applied effects, record hash', tag: 'Risk'}),
+  R('GET', '/api/v1/risk/assets/:id/impact', {auth: 'user', roles: ['RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Impact Explorer: dependency graph of one asset and what a stop would touch (read-only)', tag: 'Risk'}),
   // Producer distribution (P82; simulated payouts; never public)
   R('POST', '/api/v1/distribution/producers', {auth: 'user', roles: ['COOP_ADMIN'], command: 'REGISTER_PRODUCER', summary: 'Register a synthetic producer (no real name, account or coordinates)', tag: 'Distribution'}),
   R('GET', '/api/v1/distribution/producers', {auth: 'user', roles: ['COOP_ADMIN', 'RISK_OFFICER', 'MARKET_ADMIN'], summary: 'Producers of the caller’s cooperative (staff: all)', tag: 'Distribution'}),
@@ -87,6 +92,14 @@ export const ROUTES = Object.freeze([
   R('POST', '/api/v1/admin/payouts/failure-injection', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'SET_PAYOUT_FAILURE', summary: 'Inject simulated payout failures per rail (testing)', tag: 'Admin'}),
   R('POST', '/api/v1/admin/naft/relay-event', {auth: 'user', roles: ['MARKET_ADMIN'], summary: 'Relay one impact event from the loaded NaFT bundle through the signed internal path', tag: 'Admin',
     body: {type: 'object', required: ['bundle_event_id'], properties: {bundle_event_id: {type: 'string', maxLength: 60}}}}),
+  R('GET', '/api/v1/admin/naft/node-delta-scenarios', {auth: 'user', roles: ['MARKET_ADMIN', 'RISK_OFFICER'], summary: 'Node-level change scenarios in the loaded NaFT node-delta bundle, with claim-level and ground-truth labels', tag: 'Admin'}),
+  R('POST', '/api/v1/admin/naft/relay-node-delta', {auth: 'user', roles: ['MARKET_ADMIN'], summary: 'Relay one node-level scenario through the signed internal path', tag: 'Admin',
+    body: {type: 'object', required: ['scenario_id'], properties: {scenario_id: {type: 'string', maxLength: 60}}}}),
+  R('GET', '/api/v1/admin/signing-keys', {auth: 'user', roles: ['MARKET_ADMIN', 'RISK_OFFICER'], summary: 'Registered Ed25519 public keys for signed NaFT events (no private keys are held)', tag: 'Admin'}),
+  R('POST', '/api/v1/admin/signing-keys', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'REGISTER_SIGNING_KEY', summary: 'Register a public key with a proof of possession; afterwards unsigned events for its purpose are refused', tag: 'Admin'}),
+  R('POST', '/api/v1/admin/signing-keys/:id/retire', {auth: 'user', roles: ['MARKET_ADMIN'], command: 'RETIRE_SIGNING_KEY', param: 'key_id', summary: 'Rotation: the key verifies only what it signed before retirement', tag: 'Admin'}),
+  R('POST', '/api/v1/admin/signing-keys/:id/revoke', {auth: 'user', roles: ['MARKET_ADMIN', 'RISK_OFFICER'], command: 'REVOKE_SIGNING_KEY', param: 'key_id', summary: 'Suspected compromise: nothing signed with the key is accepted', tag: 'Admin'}),
+  R('GET', '/api/v1/research/continuum-summary', {auth: 'public', summary: 'Research Console: measured A–D comparison results (synthetic data, read-only; the market never acts on them)', tag: 'Research'}),
   R('GET', '/api/v1/admin/invariants', {auth: 'user', roles: ['MARKET_ADMIN', 'RISK_OFFICER'], summary: 'Ledger conservation, supply and audit chain check', tag: 'Admin'}),
   R('GET', '/api/v1/openapi.json', {auth: 'public', summary: 'This API description', tag: 'Meta'}),
   R('GET', '/api/v1/health', {auth: 'public', summary: 'Liveness', tag: 'Meta'})
@@ -122,7 +135,7 @@ export function buildOpenApi() {
       409: {description: 'Conflict (state, idempotency or fail-closed rule)'}, 422: {description: 'Verification failed'}, 429: {description: 'Rate limited'}};
     (paths[p] = paths[p] || {})[r.method.toLowerCase()] = op;
   }
-  return {openapi: '3.1.0', info: {title: 'NaFT Market API (research sandbox)', version: '0.82.0',
+  return {openapi: '3.1.0', info: {title: 'NaFT Market API (research sandbox)', version: '0.83.0',
     description: 'Evidence-backed environmental asset market sandbox with simulated settlement and simulated producer distribution. Synthetic assets, synthetic producers and SIM-USDC / SIM-JPYC / SIM-JPY only; no real value, no certified credits, no chain transactions, no bank connection.'},
     servers: [{url: 'http://127.0.0.1:8790'}], paths,
     components: {securitySchemes: {sandboxSession: {type: 'http', scheme: 'bearer', description: 'Token from POST /api/v1/session/demo-login (sandbox personas only)'},

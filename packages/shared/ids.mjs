@@ -29,10 +29,12 @@ export const ID_KINDS = Object.freeze({
   allocation_id: {pattern: /^ALC-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Amount allocated to one producer'},
   adjustment_id: {pattern: /^ADJ-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Correction entry that references original allocations'},
   payout_id: {pattern: /^PAY-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Simulated payout instruction (no real payment)'},
-  clawback_id: {pattern: /^CLB-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Simulated recovery claim record (never collected)'}
+  clawback_id: {pattern: /^CLB-[0-9]{6,}$/, issued_by: 'NFTM distribution engine', meaning: 'Simulated recovery claim record (never collected)'},
+  // P83 evidence-aware control.
+  control_decision_id: {pattern: /^CDR-[0-9]{6,}$/, issued_by: 'NFTM evidence control engine', meaning: 'Record of one node-level control decision (reasons, paths, effects, hash)'}
 });
 const PREFIX = {asset_id: 'AST', listing_id: 'LST', order_id: 'ORD', trade_id: 'TRD', settlement_id: 'STL', retirement_id: 'RET', quote_id: 'QTE', reverification_id: 'RVR', alert_id: 'ALR',
-  producer_ref: 'PRD', policy_id: 'DPL', run_id: 'DRN', allocation_id: 'ALC', adjustment_id: 'ADJ', payout_id: 'PAY', clawback_id: 'CLB'};
+  producer_ref: 'PRD', policy_id: 'DPL', run_id: 'DRN', allocation_id: 'ALC', adjustment_id: 'ADJ', payout_id: 'PAY', clawback_id: 'CLB', control_decision_id: 'CDR'};
 
 export function makeId(kind, n) {
   if (!PREFIX[kind] || !Number.isSafeInteger(n) || n < 1) fail('INTERNAL_ID_KIND', 500);

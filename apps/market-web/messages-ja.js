@@ -14,6 +14,8 @@ export const CODE_JA = {
   UNAUTHENTICATED: '画面上部の「利用者」でサンドボックスの利用者を選んでください',
   QUOTE_EXPIRED: '見積の有効期限が切れました。見積を取り直してください',
   QUOTE_MISMATCH: '見積と注文の内容（資産、売買、通貨、数量）が一致しません。見積を取り直してください',
+  QUOTE_STALE_EPOCH: '見積のあとで、この資産の証憑が変わりました（エポックが進みました）。古い見積では注文できません。見積を取り直してください',
+  STALE_EVIDENCE_EPOCH: '確認した後で、この資産の証憑が変わりました。画面を開き直して、最新の状態で判断してください',
   REVERIFICATION_PRECONDITIONS_UNMET: '再開の条件をまだ満たしていません。未充足の条件を確認してください',
   DOUBLE_COUNTING_BLOCKED: '同じ研究Claimに基づく有効な資産が既にあります。二重計上を防ぐため登録できません',
   EVIDENCE_ALREADY_IMPORTED: 'この証憑パッケージは取り込み済みです',
@@ -74,7 +76,7 @@ export const REASON_JA = {
   RIGHTS_RIGHTS_EXPIRED: '権利確認の期限切れ', RIGHTS_RIGHTS_DISPUTED: '権利に係争', RIGHTS_CONFIRMATION_EXPIRED: '権利確認の期限切れ', RETIRED: '償却済み',
   DOUBLE_COUNTING_RISK: '二重計上の疑い', EVIDENCE_PACKAGE_MISSING: '証憑なし', EVIDENCE_REVOKED: '証憑が失効', EVIDENCE_STALE: '証憑に変更あり',
   EVIDENCE_SUPERSEDED: '証憑に後継のパッケージあり', EVIDENCE_NOT_ELIGIBLE: '証憑が不適格', RISK_FLAGS: 'リスクフラグ', EVIDENCE_SOURCE_SILENT: '証憑の発信元と通信できない',
-  ASSET_SUSPENDED: '資産の取引停止', SIMULATED_FAILURE_INJECTED: '模擬障害の注入', ASSET_NOT_SETTLEABLE: '資産の条件を満たさない', USER: '利用者による取消',
+  ASSET_SUSPENDED: '資産の取引停止', EVIDENCE_EPOCH_CHANGED: '約定の後で証憑が変わった（エポックが進んだ）', SIMULATED_FAILURE_INJECTED: '模擬障害の注入', ASSET_NOT_SETTLEABLE: '資産の条件を満たさない', USER: '利用者による取消',
   SELF_TRADE_PREVENTED: '自己取引の防止'
 };
 
@@ -132,7 +134,47 @@ export const CAT_JA = {AGRI_CARBON: '農業由来カーボン', RICE_METHANE: '�
 
 /** Page names (navigation, headings and the browser tab title). */
 export const PAGE_JA = {market: 'マーケット', trade: '取引', asset: '資産の詳細', seller: '出品管理', portfolio: '保有と残高', evidence: '証憑を確認', risk: 'リスク管理と監査',
-  producer: '収益明細', coop: '分配の管理'};
+  producer: '収益明細', coop: '分配の管理', impact: '証憑の影響', research: '研究コンソール'};
+
+/** P83: per-asset decisions of the node-level control engine (codes unchanged in the API). */
+export const DECISION_JA = {STOP: '停止', FOLLOW_UP: '追跡（取引は続ける）', CONTINUE: '継続'};
+export const CONTROL_REASON_JA = {
+  EVIDENCE_REVOKED: '根拠の証憑が失効した', SEMANTIC_CHANGE: '検証の結果が変わった', PROVENANCE_ONLY: '来歴だけが変わった（検証の結果は同じ）',
+  NOT_REACHABLE_FROM_CHANGED_NODES: '変わった証憑から依存の経路がない', NO_OP: '変更の前後で内容が同じ',
+  EVENT_SEQUENCE_GAP: 'イベントの順番に抜けがある（安全側で停止）', INCOMPLETE_ANALYSIS: '解析が完全ではない（安全側で停止）', UNKNOWN_ANALYSIS_ENGINE: '知らない解析エンジン（安全側で停止）',
+  CLAIM_NOT_COVERED_BY_ANALYSIS: '解析の対象に入っていない（安全側で停止）', ANALYSIS_BASE_PACKAGE_MISMATCH: '解析の前提のパッケージが市場のものと違う（安全側で停止）',
+  UNKNOWN_CLASSIFICATION: '知らない分類（安全側で停止）', STATUS_CHANGED_ON_PROVENANCE_ROW: '来歴だけの変更なのに評価の状態が変わった（安全側で停止）',
+  HUMAN_DECISION_BINDING_STALE: '人の判断が古い評価に結び付いている（使い回さずに停止）'
+};
+export const RESUME_JA = {
+  SUCCESSOR_PACKAGE_LINKABLE: '検証済みの後継パッケージを結び付けられる', ASSET_EVIDENCE_ELIGIBLE: '資産の証憑が取引の条件を満たす', HUMAN_DECISION_RECORDED: '人の判断が記録されている',
+  DECISION_EPOCH_CURRENT: '判断が最新のエポックに対するものである', SOURCE_SEQUENCE_CONTIGUOUS: '変更イベントの順番が連続している'
+};
+export const NODE_TYPE_JA = {
+  NAFT_NODE: 'NaFT のノード', CLAIM: 'クレーム', EVIDENCE_PACKAGE: '証憑パッケージ', METHODOLOGY_VERSION: '方法論のバージョン', ENVIRONMENTAL_ASSET: '環境資産', ORDER: '注文', TRADE: '約定',
+  SETTLEMENT: '決済', DISTRIBUTION_RUN: '分配', ALLOCATION: '配分', PAYOUT: '振込', RETIREMENT: '償却', EVIDENCE: '証憑', FIELD: '圃場', ACTIVITY: '活動', EVIDENCE_PROVIDER: '証憑の提供者',
+  PARAMETER: 'パラメータ', DERIVED: '途中の計算'
+};
+export const TOUCH_JA = {open_orders: '未約定の注文', open_settlements: '未完了の決済', settled_settlements: '決済済みの約定（記録は変えずに通知）', unpaid_allocations: '未払いの配分',
+  holdable_payouts: '保留できる振込', payouts_in_flight: '送金済み・着金待ちの振込', paid_payouts: '支払済みの振込（記録は変えません）', retirements: '償却'};
+/** P84: the four control methods compared in the Research Console. */
+export const METHOD_JA = {
+  A: ['A 全体停止', '変更の知らせが来たら、すべての資産を止めます。人がすべてを確認するまで再開しません。'],
+  B: ['B 全件の再検証', 'すべての資産を止め、全件を計算し直してから、結果が同じものを再開します。計算の間はすべて止まります。'],
+  C: ['C クレーム単位（P81/P82）', '変更が触れたクレームを、内容が本当に変わったかどうかを見ずに止めます。'],
+  D: ['D ノード単位（P83）', '依存の経路をたどって計算し直し、検証の結果が変わった資産だけを止めます。来歴だけの変更は止めずに追跡します。']
+};
+/** Change families of the experiments (scenario names in the Research Console and the Impact Explorer). */
+export const FAMILY_JA = {
+  EVIDENCE_WITHDRAW: '証憑の取り下げ', EVIDENCE_METADATA_ONLY: '証憑の所在（URI）だけの変更', EVIDENCE_CONTENT_CONSISTENT: '証憑の内容の改訂（宣言したハッシュも更新）',
+  EVIDENCE_CONTENT_TAMPERED: '証憑の内容の改変（宣言したハッシュと不一致）', EVIDENCE_ADD_SENSOR: 'センサーの証憑の追加', FIELD_AREA: '圃場の面積の訂正', FIELD_NOTE: '圃場の備考の修正',
+  ACTIVITY_DAYS_BELOW_MINIMUM: '活動の日数を最低日数より少なく訂正', ACTIVITY_DAYS_LONGER: '活動の日数の延長', METHODOLOGY_V1_TO_V2: '方法論 v1 → v2（合成。公式の改訂ではない）',
+  PARAMETER_UNUSED: '使われていないパラメータの変更', PARAMETER_FACTOR: '計算の係数の変更', PARAMETER_MINIMUM_DAYS: '最低日数の変更',
+  RULE_UNUSED: '使われていない規則のパラメータの変更', RULE_FACTOR: '計算の係数の変更', UNKNOWN_TYPE: '知らない種類の変更（安全側）', UNKNOWN_TARGET: '知らない対象への変更（安全側）',
+  HUB_SMALL: '共有の入力の小さな変更（切り捨てで吸収）', HUB_LARGE: '共有の入力の大きな変更', REVERT: '直前の変更を元に戻す',
+  STRUCT_independent: '独立', STRUCT_shared: '入力を共有', STRUCT_high_degree: '1つの入力に全件が依存', STRUCT_deep: '6段の計算の連鎖', STRUCT_multi_asset: '1クレームに3資産', STRUCT_multi_producer: '1資産に5生産者'
+};
+export const TRUTH_JA = {NONE: '影響なし', PROVENANCE: '来歴だけ変わった', SEMANTIC: '止める必要がある', UNKNOWN: '判定できない'};
 
 /** P82: states of allocations, payouts, policies and runs (kept apart from STATUS_JA, whose SUPERSEDED means an evidence successor). */
 export const DIST_STATUS_JA = {

@@ -180,3 +180,31 @@ label.field select { max-width: 100%; text-overflow: ellipsis; }
 @media (max-width: 720px) {
   [data-statement] .grid.three { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* P83/P84: Evidence Impact Explorer and Market Research Console */
+.grid.four { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+tr.selected td { background: var(--navy-100); }
+.path-chain { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 0; margin: 6px 0; }
+.path-node { display: inline-flex; align-items: center; gap: 4px; }
+.path-node > .path-kind { font-size: 11px; font-weight: 700; color: var(--navy-900); background: var(--navy-100); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+.path-node.environmental_asset > .path-kind { background: var(--danger-bg); color: var(--danger); }
+.path-node.claim > .path-kind { background: var(--warn-bg); color: var(--warn); }
+.path-node > .path-id { font-size: 11.5px; max-width: 26ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; word-break: normal; }
+.path-arrow { color: var(--ink-2); padding: 0 2px; }
+.decision-detail { border-top: 1px solid var(--line); margin-top: 12px; padding-top: 8px; }
+.decision-asset { border-left: 4px solid var(--line); padding: 6px 10px; margin: 8px 0; background: var(--bg); border-radius: 6px; }
+.decision-asset.stop { border-color: var(--danger); }
+.decision-asset.follow_up { border-color: var(--warn); }
+.decision-asset.continue { border-color: var(--ok); }
+.decision-asset p { margin: 4px 0; }
+.touch-list { margin: 4px 0 8px; padding-left: 18px; columns: 2; font-size: 13px; }
+.method-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; border-bottom: 2px solid var(--line); }
+button.method-tab { background: var(--white); color: var(--navy-900); border: 1px solid var(--line); border-bottom: none; border-radius: 6px 6px 0 0; margin-bottom: -2px; }
+button.method-tab.active { background: var(--navy-900); color: #fff; border-color: var(--navy-900); }
+.method-panel { border: 1px solid var(--line); border-top: none; padding: 12px; margin-bottom: 12px; border-radius: 0 0 6px 6px; }
+.nav a.nav-research { border: 1px dashed currentColor; }
+@media (max-width: 720px) {
+  .touch-list { columns: 1; }
+  .path-node > .path-id { max-width: 18ch; }
+  button.method-tab { flex: 1 1 40%; }
+}
+.label-diff { text-decoration: underline wavy var(--danger); text-underline-offset: 3px; color: var(--danger); font-weight: 700; }

@@ -4,16 +4,16 @@ import {randomBytes} from 'node:crypto';
 import {MarketService} from '../packages/market-core/market-service.mjs';
 import {MemoryJournal} from '../packages/market-core/journal.mjs';
 import {createMarketApp} from '../apps/market-api/server.mjs';
-import {TENANTS, seedSandbox, loadNaftFixtures} from '../apps/market-api/sandbox-config.mjs';
+import {TENANTS, seedSandbox, loadNaftFixtures, loadResearchSummary} from '../apps/market-api/sandbox-config.mjs';
 import {signEvent} from '../packages/risk-engine/risk.mjs';
 
 export const fixtures = loadNaftFixtures();
 let keyN = 0;
-export async function startApp({rateLimit = {capacity: 100000, refill_per_sec: 100000}, sessionTtlMs, clock, maxBodyBytes} = {}) {
+export async function startApp({rateLimit = {capacity: 100000, refill_per_sec: 100000}, sessionTtlMs, clock, maxBodyBytes, evidenceSigner = null} = {}) {
   const market = new MarketService({tenants: TENANTS, journal: new MemoryJournal(), clock});
   seedSandbox(market, {level: 'demo', fixtures});
   const secret = randomBytes(32).toString('hex');
-  const app = createMarketApp({market, bundle: fixtures.bundle, internalSecret: secret, rateLimit, sessionTtlMs, clock, maxBodyBytes});
+  const app = createMarketApp({market, bundle: fixtures.bundle, nodeDelta: fixtures.nodeDelta, research: loadResearchSummary(), evidenceSigner, internalSecret: secret, rateLimit, sessionTtlMs, clock, maxBodyBytes});
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   const port = app.server.address().port;
   function req(method, path, body, {token, headers = {}, key = method === 'POST' ? 'http-key-' + String(++keyN).padStart(8, '0') : undefined, raw} = {}) {

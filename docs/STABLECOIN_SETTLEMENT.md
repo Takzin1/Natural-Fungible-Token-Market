@@ -4,8 +4,8 @@
 | --- | --- |
 | 読み手 | 決済と台帳の扱いを確認するエンジニア、金融機関の担当者 |
 | 目的 | 模擬決済の単位、台帳の口座、約定から決済までの流れ、テストネットと本番を扱わない仕組みを説明する |
-| 参照するコード | `packages/settlement-engine/settlement.mjs`、`packages/ledger-engine/ledger.mjs`、`adapters/stablecoin/simulated.mjs`、`adapters/stablecoin/testnet.mjs`、`adapters/stablecoin/testnet-allowlist.json`、`packages/pricing-engine/pricing.mjs`、`packages/shared/money.mjs` |
-| 検証の範囲 | `tests/unit/foundations.test.mjs`、`tests/unit/engines.test.mjs`、`tests/integration/market-service.test.mjs`、`tests/integration/revocation-races.test.mjs`、ベンチマーク A と D |
+| 参照するコード | `packages/settlement-engine/settlement.mjs`、`packages/ledger-engine/ledger.mjs`、`adapters/stablecoin/simulated.mjs`、`adapters/stablecoin/testnet.mjs`、`adapters/stablecoin/testnet-allowlist.json`、`adapters/stablecoin/external-settlement-sim.mjs`、`packages/pricing-engine/pricing.mjs`、`packages/shared/money.mjs` |
+| 検証の範囲 | `tests/unit/foundations.test.mjs`、`tests/unit/engines.test.mjs`、`tests/unit/external-settlement-sim.test.mjs`、`tests/integration/market-service.test.mjs`、`tests/integration/revocation-races.test.mjs`、ベンチマーク A と D、`reports/continuum/external-settlement.json` |
 
 このプロジェクトはステーブルコインを発行しません。既存のステーブルコインを実際に動かすこともありません。
 
@@ -75,6 +75,66 @@ SIM-USDC と SIM-JPYC の小数の桁数は、このシミュレーションで�
 - クレジットの取引
 
 `NFTM_SETTLEMENT_MODE=PRODUCTION` や `NODE_ENV=production` を設定しても模擬決済のままであることを、テストで確かめています。
+
+## D. 外部の確定（研究用の模擬）
+
+`adapters/stablecoin/external-settlement-sim.mjs` は、ステーブルコインのような外部の送金があとから非同期に確定する場合に、市場の内部の台帳をどう合わせるかを調べるための模擬です。市場の決済（`MarketService`）にはつないでいません。サンドボックスの決済は引き続き A の模擬の台帳だけで行います。チェーン ID、コントラクトのアドレス、RPC のクライアント、署名のコードはなく、`submit` は `REAL_TRANSFER_FORBIDDEN` で拒否します。ブロックの ID、確認の数、障害の確率は研究のために決めた値で、実在するチェーンやトークンを測ったものではありません。
+
+前提は次のとおりです。外部の送金はブロックに入り、確認が重なり、再編成でブロックから外れることがあり、最後に成功か取り消しで確定します。通知は遅れたり、2回届いたり、順序が入れ替わったりします。外部で確定した送金を、市場の内部のジャーナルだけで取り消すことはできません。そのため、内部の記録を外部の結果に合わせ、内部の記録に合わせて外部を戻すことは考えません。
+
+### 通知ごとの扱い
+
+| 場面 | 内部の扱い |
+| --- | --- |
+| 指示を記録した | 代金を清算口座に置いたままにする（`HELD_IN_CLEARING`） |
+| ブロックに入った、確認が増えた | 何も記帳しない |
+| 確定の前に再編成でブロックから外れた | 何も記帳しない。外れたブロックを覚えておき、そのブロックについての遅れた通知は無視する |
+| 成功で確定した | 決済を1回だけ記帳する（`POSTED_FINAL`） |
+| 成功で確定したが、資産が止まっている | 代金の側だけを記帳し、資産の受け渡しは保留する（`POSTED_PAYMENT_DELIVERY_HELD`）。どうするかは人が決める |
+| 取り消しで確定した | 清算口座の代金を戻す（`RELEASED`） |
+| 同じ通知がもう一度届いた | 無視する |
+| 記帳した結果と食い違う通知が届いた | 記帳も内部の記録も変えず、人の確認の記録を残す |
+| 金額か単位が指示と違う | 拒否し、人の確認の記録を残す |
+| 知らない指示についての通知 | 何もせず、一覧に残す |
+
+記帳した結果を取り消す操作はありません。訂正が要るときは、人が判断した新しい指示にします。
+
+確定の方針は2つを比べました。
+
+- `EXPLICIT`：確定の通知（`FINALIZED`）が届いたときだけ記帳する。
+- `DEPTH(k)`：ブロックに k 回の確認が重なった時点でも記帳する（確率的な確定）。記帳のあとでもっと深い再編成が起きると、記帳した結果と外部の結果が食い違うことがある。
+
+### 実験の結果
+
+乱数の種10個のそれぞれで1,000件の指示を作り、通知の条件3つ（calm、noisy、adversarial）と方針3つの組み合わせで実行しました（`npm run research:external`、約1.7秒）。指示の10件に1件は、確定したときに資産が止まっている設定です。結果は `reports/continuum/external-settlement.json` にあります。
+
+| 条件 | 方針 | 通知 | 結果とブロックが外部と一致 | 結果は一致、再編成で外れたブロックで記帳 | 外部と違う結果を記帳 | 清算口座に残った | 記帳までの通知の数（中央値） |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| calm | EXPLICIT | 70,000 | 10,000 | 0 | 0 | 0 | 37 |
+| calm | DEPTH(3) | 70,000 | 10,000 | 0 | 0 | 0 | 12 |
+| calm | DEPTH(6) | 70,000 | 10,000 | 0 | 0 | 0 | 30 |
+| noisy | EXPLICIT | 97,563 | 10,000 | 0 | 0 | 0 | 57 |
+| noisy | DEPTH(3) | 97,563 | 10,000 | 0 | 0 | 0 | 20 |
+| noisy | DEPTH(6) | 97,563 | 10,000 | 0 | 0 | 0 | 47 |
+| adversarial | EXPLICIT | 155,856 | 9,983 | 0 | 0 | 17 | 129 |
+| adversarial | DEPTH(3) | 155,856 | 9,053 | 617 | 330 | 0 | 34 |
+| adversarial | DEPTH(6) | 155,856 | 9,605 | 263 | 132 | 0 | 81 |
+
+4つの結果の列は重ならず、合計は各行で10,000件です。「記帳までの通知の数」は、その指示の最初の通知から記帳までに通知の列が進んだ数で、時間ではありません。種ごとの中央値を求め、10個の中央値の中央値を載せています。
+
+- `EXPLICIT` は、どの条件でも外部と違う結果を記帳しませんでした。adversarial では17件を記帳せずに清算口座に残しました。残った理由は1件ずつには分けていません。
+- `DEPTH(k)` は記帳までの通知の数が少なくなりました（calm で 12 と 30、`EXPLICIT` は 37）。一方、深い再編成を入れた adversarial では外部と違う結果を記帳しました（k=3 で330件、k=6 で132件）。
+- 記帳したあとで食い違いが分かったものは、人の確認の記録に残りました。adversarial の `CONTRADICTS_FINAL_OUTCOME` は `EXPLICIT` で279件、`DEPTH(3)` で2,298件、`DEPTH(6)` で1,099件です。
+- 資産が止まっていて受け渡しを保留したもの（`DELIVERY_HELD_AFTER_EXTERNAL_FINALITY`）は、calm で各方針1,000件でした。内部の不変条件（確定の前の記帳、取り消しの確定の前の解放、確定したのに記帳していない状態）の違反は、すべての行で0件でした。
+
+この模擬の条件では、確率的な確定を内部の確定として扱うと記帳までは短くなりますが、記帳を取り消せない前提の下では、誤った記帳を人が新しい指示で訂正するしかなくなります。どちらの方針を使うべきかは、実際のチェーンの確定の仕組みと、発行主体の仕様によります。この作業ではそれを確かめていません。
+
+### 限界
+
+- 通知の条件と確率は研究のための値で、実在するチェーンの再編成の頻度を表しません。
+- 市場の決済にはつないでいません。資産が止まっているかどうかは、指示の番号で決めました。
+- 人の確認のあとの訂正の指示は実装していません。
+- 測ったのは通知の数で、時間や手数料は測っていません。
 
 ## 価格情報による停止
 

@@ -5,6 +5,8 @@
     python3 scripts/docs/make-demo-gif.py <dir> docs/media/demo-flow.gif [font.ttf]
     node tests/e2e/p82-distribution.e2e.mjs --frames <dir>
     python3 scripts/docs/make-demo-gif.py <dir> docs/media/p82-distribution-flow.gif [font.ttf] --set p82
+    node tests/e2e/reviewer-demo.e2e.mjs --frames <dir>
+    python3 scripts/docs/make-demo-gif.py <dir> docs/media/p83-reviewer-demo.gif [font.ttf] --set p83
 
 Every frame is a real screenshot of the web UI taken by the E2E run. The caption bar adds the
 step and a fixed notice that the assets are synthetic and settlement is simulated. Needs Pillow
@@ -33,12 +35,25 @@ STEPS_P82 = [
     ('p82-f05-unrelated', '関係のない資産の分配と模擬の振込は続く'),
     ('p82-f06-paid', '後継の証憑で人が再開を判断し、保留していた振込も完了（模擬）'),
 ]
+STEPS_P83 = [
+    ('r01-market', 'マーケット：合成資産の一覧（金額は円で表示）'),
+    ('r02-yen-quote', '購入者：SIM-JPYC 建ての見積（手数料は切り上げ、円で併記）'),
+    ('r03-impact-scenarios', 'NaFT Core の変更：ノード単位・クレーム単位・正解を並べ、正解と違う所に印'),
+    ('r04-stop-path', '証憑の取り下げ：止めるのは1資産だけ。変更から資産までの経路を表示'),
+    ('r05-follow-up', '来歴だけの変更：取引は止めずに追跡'),
+    ('r06-research', '研究コンソール：同じシナリオで A〜D を切り替え（測定値だけ）'),
+    ('r07-research-scale', '合成の 10,000件：4方式の比較と、依存グラフの欠けを注入した結果'),
+    ('r08-race-held', '約定済み・決済待ちの取引は、停止と同時に決済を保留'),
+    ('r09-stale-quote', '停止の前に取った見積は、再開の後でも使えない（エポックの照合）'),
+    ('r10-after-restart', '再起動：ジャーナルから同じ状態を復元。止めた資産は止まったまま'),
+    ('r11-trading-resumed', '影響のない資産の取引は、再起動の後も続けられる'),
+]
 NOTICE = '合成資産・模擬決済（研究用サンドボックス。実際の価値の移動はありません）'
 
 
 def main():
-    argv = [a for a in sys.argv[1:] if a not in ('--set', 'p82')]
-    steps = STEPS_P82 if '--set' in sys.argv and 'p82' in sys.argv else STEPS
+    argv = [a for a in sys.argv[1:] if a not in ('--set', 'p82', 'p83')]
+    steps = STEPS_P83 if '--set' in sys.argv and 'p83' in sys.argv else STEPS_P82 if '--set' in sys.argv and 'p82' in sys.argv else STEPS
     frames_dir, out = Path(argv[0]), Path(argv[1])
     font_path = argv[2] if len(argv) > 2 else '/usr/share/fonts/opentype/ipafont-gothic/ipagp.ttf'
     width = 960

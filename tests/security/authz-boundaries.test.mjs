@@ -11,8 +11,8 @@ import {hashObject} from '../../packages/shared/canonical.mjs';
 import {signEvent, EVENT_SIGNATURE_WINDOW_MS} from '../../packages/risk-engine/risk.mjs';
 
 const DUMMY = {orders: 'ORD-999999', settlements: 'STL-999999', assets: 'AST-999999', alerts: 'ALR-999999', reverifications: 'RVR-999999', orderbook: 'AST-000001', evidence: 'f'.repeat(64),
-  producers: 'PRD-999999', policies: 'DPL-999999', runs: 'DRN-999999', payouts: 'PAY-999999'};
-const concretePath = path => path.replace(/\/([a-z]+)\/:id/, (_, seg) => '/' + seg + '/' + DUMMY[seg]);
+  producers: 'PRD-999999', policies: 'DPL-999999', runs: 'DRN-999999', payouts: 'PAY-999999', 'control-decisions': 'CDR-999999'};
+const concretePath = path => path.replace(/\/([a-z-]+)\/:id/, (_, seg) => '/' + seg + '/' + DUMMY[seg]);
 const has = (roles, needed) => !needed || needed.some(r => roles.includes(r));
 
 /** Business state without the audit log (rejections are audited by design; nothing else may change). */
@@ -21,7 +21,7 @@ function stateFingerprint(market) {
   return hashObject(JSON.parse(JSON.stringify({balances: m(s.ledger.balances), orders: m(s.orders), assets: m(s.assets), settlements: m(s.settlements), trades: m(s.trades),
     evidence: m(s.evidence), pins: s.pins.size, reverifications: m(s.reverifications), alerts: m(s.alerts), events: m(s.events), sources: m(s.sources), market: s.market, failure: s.failure,
     retirements: m(s.retirements), quotes: m(s.quotes), producers: m(s.producers), policies: m(s.policies), runs: m(s.runs), allocations: m(s.allocations), payouts: m(s.payouts),
-    adjustments: m(s.adjustments), clawbacks: m(s.clawbacks), payoutFailure: s.payoutFailure}, (k, v) => typeof v === 'bigint' ? v.toString() : v)));
+    adjustments: m(s.adjustments), clawbacks: m(s.clawbacks), payoutFailure: s.payoutFailure, epochs: m(s.epochs), controlDecisions: m(s.controlDecisions)}, (k, v) => typeof v === 'bigint' ? v.toString() : v)));
 }
 
 test('route table: the HTTP role filter never grants more than the service command roles', () => {
